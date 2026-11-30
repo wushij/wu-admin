@@ -6,6 +6,7 @@ import {
   type FileRecord,
 } from '@/api/system/file/index'
 import { getToken } from '@/core/auth'
+import { openLightbox } from '@/utils/app-lightbox'
 import { isArchive, isAudio, isImage, isPdf, isText, isVideo } from '@/utils/display/file-type'
 
 function isH5() {
@@ -77,7 +78,7 @@ export async function previewFile(file: FileRecord) {
   if (isImage(file)) {
     const url = getStreamPreviewUrl(file)
     if (!url) return
-    uni.previewImage({ urls: [url], current: url })
+    openLightbox({ urls: [url], current: url })
     return
   }
 

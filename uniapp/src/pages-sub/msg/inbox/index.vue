@@ -172,7 +172,11 @@ onPullDownRefresh(async () => {
   color: #fff;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, opacity $duration-fast ease;
+
+  &:active {
+    transform: scale(0.96);
+  }
 
   &--disabled {
     opacity: 0.5;

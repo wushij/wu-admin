@@ -1,4 +1,4 @@
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { getProfile, sendProfileEmailBindCode, bindProfileEmail } from '@/api/system/profile'
 import { logger } from '@/core/logger'
 import { useUserStore } from '@/store/user'
@@ -29,6 +29,17 @@ export function useEmailBindForm() {
   const loading = ref(false)
   const bindingEmail = ref(false)
   const sendingEmailCode = ref(false)
+  const fieldErrors = reactive({
+    bindEmail: '',
+    bindEmailCode: '',
+  })
+
+  watch(() => form.bindEmail, () => {
+    if (fieldErrors.bindEmail) fieldErrors.bindEmail = ''
+  })
+  watch(() => form.bindEmailCode, () => {
+    if (fieldErrors.bindEmailCode) fieldErrors.bindEmailCode = ''
+  })
 
   const hasBoundEmail = computed(() => /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(currentEmail.value))
   const pageTitle = computed(() => (hasBoundEmail.value ? '更换邮箱' : '绑定邮箱'))
@@ -66,17 +77,18 @@ export function useEmailBindForm() {
   async function sendEmailBindCodeAction() {
     const email = form.bindEmail.trim()
     if (!email) {
-      uni.showToast({ title: '请输入新邮箱地址', icon: 'none' })
+      fieldErrors.bindEmail = '请输入新邮箱地址'
       return
     }
     if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
-      uni.showToast({ title: '邮箱格式不正确', icon: 'none' })
+      fieldErrors.bindEmail = '邮箱格式不正确，请检查后重试'
       return
     }
     if (hasBoundEmail.value && email === currentEmail.value) {
-      uni.showToast({ title: '新邮箱不能与原邮箱相同', icon: 'none' })
+      fieldErrors.bindEmail = '新邮箱不能与当前绑定邮箱相同'
       return
     }
+    fieldErrors.bindEmail = ''
 
     sendingEmailCode.value = true
     try {
@@ -93,18 +105,23 @@ export function useEmailBindForm() {
   async function submit() {
     const email = form.bindEmail.trim()
     const code = form.bindEmailCode.trim()
+    let hasError = false
     if (!email) {
-      uni.showToast({ title: '请输入邮箱地址', icon: 'none' })
-      return
-    }
-    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
-      uni.showToast({ title: '邮箱格式不正确', icon: 'none' })
-      return
+      fieldErrors.bindEmail = '请输入邮箱地址'
+      hasError = true
+    } else if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
+      fieldErrors.bindEmail = '邮箱格式不正确，请检查后重试'
+      hasError = true
+    } else {
+      fieldErrors.bindEmail = ''
     }
     if (!code) {
-      uni.showToast({ title: '请输入邮箱验证码', icon: 'none' })
-      return
+      fieldErrors.bindEmailCode = '请输入 6 位邮箱验证码'
+      hasError = true
+    } else {
+      fieldErrors.bindEmailCode = ''
     }
+    if (hasError) return
 
     bindingEmail.value = true
     try {
@@ -135,6 +152,7 @@ export function useEmailBindForm() {
     emailCodeCountdown,
     currentEmail,
     form,
+    fieldErrors,
     hasBoundEmail,
     pageTitle,
     load,

@@ -6,10 +6,14 @@ $color-primary-muted: rgba(79, 70, 229, 0.1);
 $color-primary-light: rgba(79, 70, 229, 0.16);
 
 // —— 功能色 ——
-$color-success: #67c23a;
-$color-warning: #e6a23c;
-$color-danger: #f56c6c;
-$color-info: #909399;
+$color-success: #10b981;
+$color-success-bg: rgba(16, 185, 129, 0.12);
+$color-warning: #f59e0b;
+$color-warning-bg: rgba(245, 158, 11, 0.12);
+$color-danger: #ef4444;
+$color-danger-bg: rgba(239, 68, 68, 0.12);
+$color-info: #64748b;
+$color-info-bg: rgba(100, 116, 139, 0.12);
 
 // —— 文字色 ——
 $color-text-primary: #1e293b;
@@ -25,10 +29,10 @@ $color-bg-muted: #f4f6fa;
 $color-border: #e2e8f0;
 $color-border-light: #edf0f5;
 
-// —— 认证页 ——
-$color-auth-bg: #000000;
-$color-auth-glass-border: rgba(255, 255, 255, 0.26);
-$color-auth-input-focus: #409eff;
+// —— 认证页（对齐 PC 端深空液态毛玻璃胶囊体系） ——
+$color-auth-bg: #060913;
+$color-auth-glass-border: rgba(255, 255, 255, 0.09);
+$color-auth-input-focus: rgba(186, 230, 253, 0.42);
 $color-auth-btn-from: rgba(79, 70, 229, 0.88);
 $color-auth-btn-to: rgba(99, 102, 241, 0.9);
 
@@ -72,6 +76,15 @@ $radius-full: 9999rpx;
 // —— 阴影 ——
 $shadow-card: 0 2rpx 12rpx rgba(15, 23, 42, 0.04);
 $shadow-elevated: 0 8rpx 32rpx rgba(15, 23, 42, 0.06);
+$shadow-hover-lift: 0 14rpx 36rpx rgba(15, 23, 42, 0.09);
+$shadow-primary-btn: 0 10rpx 26rpx rgba(79, 70, 229, 0.24);
 $shadow-hero: 0 16rpx 48rpx rgba(79, 70, 229, 0.18);
 $shadow-auth: 0 8rpx 56rpx rgba(0, 0, 0, 0.06);
 $shadow-footer: 0 -4rpx 16rpx rgba(0, 0, 0, 0.06);
+
+// —— 动效（符合 ui-design §17 与 senior-frontend §16） ——
+$duration-fast: 150ms;
+$duration-normal: 250ms;
+$duration-slow: 400ms;
+$ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+$ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);

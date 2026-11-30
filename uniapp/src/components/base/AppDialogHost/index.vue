@@ -6,6 +6,7 @@
     :confirm-text="dialogState.confirmOptions.confirmText"
     :cancel-text="dialogState.confirmOptions.cancelText"
     :tone="dialogState.confirmOptions.tone"
+    :mask-closable="dialogState.confirmOptions.maskClosable"
     :editable="dialogState.confirmOptions.editable"
     :placeholder-text="dialogState.confirmOptions.placeholderText"
     :input-type="dialogState.confirmOptions.inputType"

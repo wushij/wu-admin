@@ -1,13 +1,14 @@
 <template>
   <view class="announce-bar" @click="emit('open')">
-    <text class="announce-bar__icon">📢</text>
+    <IconFont class="announce-bar__icon" name="bell" :size="30" color="#d48806" />
     <text class="announce-bar__text">{{ preview }}</text>
-    <text class="announce-bar__arrow">›</text>
+    <IconFont class="announce-bar__arrow" name="arrow" :size="26" color="#d48806" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import IconFont from '@/components/base/IconFont/index.vue'
 
 const props = defineProps<{
   announcement?: string

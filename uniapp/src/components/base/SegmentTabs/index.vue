@@ -75,7 +75,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   display: flex;
   gap: 12rpx;
   padding: 10rpx;
-  border-radius: $radius-lg;
+  border-radius: $radius-full;
   background: $color-bg-card;
   border: 1px solid $color-border-light;
   box-shadow: $shadow-card;
@@ -107,9 +107,13 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
   justify-content: center;
   gap: 8rpx;
   height: 72rpx;
-  padding: 0 12rpx;
-  border-radius: $radius-md;
-  transition: all 0.15s ease;
+  padding: 0 14rpx;
+  border-radius: $radius-full;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, color $duration-fast ease;
+
+  &:active {
+    transform: scale(0.97);
+  }
 }
 
 .segment-tabs__label {

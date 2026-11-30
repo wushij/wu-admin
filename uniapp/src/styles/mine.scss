@@ -25,13 +25,19 @@
 @mixin mine-primary-btn {
   height: 88rpx;
   line-height: 88rpx;
-  border-radius: $radius-lg;
+  border-radius: $radius-full;
   background: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #818cf8 100%);
   color: #fff;
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
   border: none;
   box-shadow: 0 12rpx 32rpx rgba(79, 70, 229, 0.28);
+  transition: transform $duration-fast $ease-out, opacity $duration-fast ease;
+
+  &:active {
+    transform: scale(0.98);
+    opacity: 0.92;
+  }
 
   &::after {
     border: none;

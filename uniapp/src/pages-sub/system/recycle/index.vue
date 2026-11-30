@@ -271,7 +271,11 @@ onPullDownRefresh(async () => {
   background: $color-bg-card;
   border: 1px solid $color-border-light;
   box-shadow: none;
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, border-color $duration-fast ease, box-shadow $duration-fast $ease-out;
+
+  &:active {
+    transform: scale(0.97);
+  }
 }
 
 .recycle-type-card--active {

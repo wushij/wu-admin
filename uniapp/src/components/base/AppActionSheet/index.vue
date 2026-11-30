@@ -98,7 +98,7 @@ function onCancel() {
   width: 100%;
   padding: 0 24rpx calc(24rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  animation: sheet-in 0.24s ease;
+  animation: sheet-in $duration-normal $ease-out;
 }
 
 .app-sheet__title {
@@ -162,15 +162,17 @@ function onCancel() {
   height: 96rpx;
   line-height: 96rpx;
   text-align: center;
-  border-radius: 28rpx;
+  border-radius: $radius-full;
   background: $color-bg-card;
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
   color: $color-text-secondary;
   box-shadow: 0 12rpx 32rpx rgba(15, 23, 42, 0.1);
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease;
 
   &:active {
     background: $color-bg-muted;
+    transform: scale(0.985);
   }
 }
 

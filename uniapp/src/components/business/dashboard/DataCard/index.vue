@@ -2,7 +2,7 @@
   <view class="data-card" @click="emit('click')">
     <ModuleIcon :icon="icon" :theme="theme" size="md" />
     <view class="data-card__body">
-      <text class="data-card__value">{{ value }}</text>
+      <CountUpText class="data-card__value" :value="value" />
       <text class="data-card__title">{{ title }}</text>
       <text v-if="footer" class="data-card__footer">{{ footer }}</text>
     </view>
@@ -11,6 +11,7 @@
 
 <script setup lang="ts">
 import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
+import CountUpText from '@/components/base/CountUpText/index.vue'
 import type { IconName } from '@/constants/iconfont'
 
 defineProps<{
@@ -35,11 +36,20 @@ const emit = defineEmits<{ click: [] }>()
   background: $color-bg-card;
   border: 1px solid $color-border-light;
   box-shadow: $shadow-card;
-  transition: transform 0.15s ease;
+  transition: transform $duration-fast $ease-out, box-shadow $duration-fast $ease-out;
 }
 
+/* #ifdef H5 */
+@media (hover: hover) and (pointer: fine) {
+  .data-card:hover {
+    transform: translateY(-4rpx);
+    box-shadow: $shadow-hover-lift;
+  }
+}
+/* #endif */
+
 .data-card:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .data-card__body {

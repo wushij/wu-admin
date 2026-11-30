@@ -158,7 +158,11 @@ defineProps<{
   border: 1px solid $color-border-light;
   border-radius: $radius-md;
   background: $color-bg-card;
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, border-color $duration-fast ease, background-color $duration-fast ease, box-shadow $duration-fast $ease-out;
+
+  &:active {
+    transform: scale(0.98);
+  }
 }
 
 .storage-engine--active {

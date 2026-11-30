@@ -8,6 +8,8 @@ export interface ConfirmOptions {
   confirmText?: string
   cancelText?: string
   tone?: ConfirmTone
+  /** 是否允许点击遮罩关闭（danger 危险操作默认 false 防止误触） */
+  maskClosable?: boolean
   editable?: boolean
   placeholderText?: string
   /** 可编辑弹窗的输入框初始值 */
@@ -122,11 +124,13 @@ export function showConfirm(options: ConfirmOptions): Promise<ConfirmResult> {
     return pendingConfirm
   }
   pendingConfirm = new Promise((resolve) => {
+    const resolvedTone = options.tone ?? 'default'
     dialogState.confirmOptions = {
       title: '提示',
       confirmText: '确定',
       cancelText: '取消',
-      tone: 'default',
+      tone: resolvedTone,
+      maskClosable: options.maskClosable ?? resolvedTone !== 'danger',
       showCancel: true,
       contentAlign: 'center',
       ...options,

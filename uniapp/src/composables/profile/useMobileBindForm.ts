@@ -1,4 +1,4 @@
-import { ref, reactive, computed, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onUnmounted } from 'vue'
 import {
   getProfile,
   sendProfileMobileBindSmsCode,
@@ -35,6 +35,17 @@ export function useMobileBindForm() {
   const sendingBindSms = ref(false)
   const smsEnabled = ref(false)
   const showSlider = ref(false)
+  const fieldErrors = reactive({
+    bindMobile: '',
+    bindSmsCode: '',
+  })
+
+  watch(() => form.bindMobile, () => {
+    if (fieldErrors.bindMobile) fieldErrors.bindMobile = ''
+  })
+  watch(() => form.bindSmsCode, () => {
+    if (fieldErrors.bindSmsCode) fieldErrors.bindSmsCode = ''
+  })
 
   const hasBoundMobile = computed(() => /^1[3-9]\d{9}$/.test(currentMobile.value.trim()))
   const pageTitle = computed(() => (hasBoundMobile.value ? '更换手机号' : '绑定手机号'))
@@ -73,9 +84,10 @@ export function useMobileBindForm() {
   async function doSendBindSmsCode(slider: { uuid: string; code: string }) {
     const mobile = form.bindMobile.trim()
     if (!/^1[3-9]\d{9}$/.test(mobile)) {
-      uni.showToast({ title: '请输入正确手机号', icon: 'none' })
+      fieldErrors.bindMobile = '请输入有效的 11 位手机号'
       return
     }
+    fieldErrors.bindMobile = ''
     sendingBindSms.value = true
     try {
       await sendProfileMobileBindSmsCode({ mobile, ...slider })
@@ -91,9 +103,10 @@ export function useMobileBindForm() {
   function sendBindSmsCode() {
     const mobile = form.bindMobile.trim()
     if (!/^1[3-9]\d{9}$/.test(mobile)) {
-      uni.showToast({ title: '请输入正确手机号', icon: 'none' })
+      fieldErrors.bindMobile = '请输入有效的 11 位手机号'
       return
     }
+    fieldErrors.bindMobile = ''
     showSlider.value = true
   }
 
@@ -108,10 +121,20 @@ export function useMobileBindForm() {
     }
     const mobile = form.bindMobile.trim()
     const smsCode = form.bindSmsCode.trim()
-    if (!mobile || !smsCode) {
-      uni.showToast({ title: '请填写手机号和验证码', icon: 'none' })
-      return
+    let hasError = false
+    if (!/^1[3-9]\d{9}$/.test(mobile)) {
+      fieldErrors.bindMobile = mobile ? '请输入有效的 11 位手机号' : '请输入手机号'
+      hasError = true
+    } else {
+      fieldErrors.bindMobile = ''
     }
+    if (!smsCode) {
+      fieldErrors.bindSmsCode = '请输入短信验证码'
+      hasError = true
+    } else {
+      fieldErrors.bindSmsCode = ''
+    }
+    if (hasError) return
     bindingMobile.value = true
     const isChange = hasBoundMobile.value
     try {
@@ -150,6 +173,7 @@ export function useMobileBindForm() {
     smsEnabled,
     currentMobile,
     form,
+    fieldErrors,
     hasBoundMobile,
     pageTitle,
     showSlider,

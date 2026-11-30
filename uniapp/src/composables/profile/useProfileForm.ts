@@ -1,4 +1,4 @@
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { getProfile, updateProfile, uploadAvatar } from '@/api/system/profile'
 import { getConfig } from '@/api/system/auth'
 import { fileDisplayUrl } from '@/api/system/file/index'
@@ -117,11 +117,20 @@ export function useProfileForm() {
     }
   }
 
+  const fieldErrors = reactive({
+    nickname: '',
+  })
+
+  watch(() => form.nickname, () => {
+    if (fieldErrors.nickname) fieldErrors.nickname = ''
+  })
+
   async function save() {
     if (!form.nickname.trim()) {
-      uni.showToast({ title: '请输入昵称', icon: 'none' })
+      fieldErrors.nickname = '请输入昵称'
       return
     }
+    fieldErrors.nickname = ''
     saving.value = true
     try {
       await updateProfile({
@@ -145,6 +154,7 @@ export function useProfileForm() {
     smsEnabled,
     avatarUrl,
     form,
+    fieldErrors,
     hasBoundMobile,
     maskMobile,
     hasBoundEmail,

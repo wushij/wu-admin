@@ -36,16 +36,42 @@ withDefaults(
 </script>
 
 <style lang="scss" scoped>
-@keyframes shimmer {
-  0% { opacity: 0.55; }
-  50% { opacity: 1; }
-  100% { opacity: 0.55; }
+@keyframes shimmer-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
 }
 
 .sk {
-  background: #f0f0f0;
-  border-radius: 24rpx;
-  animation: shimmer 1.2s linear infinite;
+  position: relative;
+  overflow: hidden;
+  background: #e9eef5;
+  border-radius: $radius-lg;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.72) 50%,
+      transparent 80%
+    );
+    transform: translate3d(-100%, 0, 0);
+    animation: shimmer-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk::after {
+    animation: none;
+    display: none;
+  }
 }
 
 .list-loading--dashboard .sk-hero {

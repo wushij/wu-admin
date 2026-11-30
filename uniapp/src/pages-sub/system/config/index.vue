@@ -34,9 +34,11 @@
           <text class="config-unit">小时</text>
         </FormCell>
       </view>
-      <view v-if="tab === 'session'" class="session-alert-box">
-        <text class="session-alert-icon">ℹ</text>
-        <text class="session-alert-text">建议：将签名密钥有效期与 Token 有效期设为相同的时长（例如 24 小时）。</text>
+      <view v-if="tab === 'session'" class="session-alert-wrap">
+        <AppInlineAlert
+          text="建议：将签名密钥有效期与 Token 有效期设为相同的时长（例如 24 小时）。"
+          tone="info"
+        />
       </view>
 
       <!-- 文件 -->
@@ -208,6 +210,7 @@ import ListLoading from '@/components/base/ListLoading/index.vue'
 import FormCell from '@/components/base/FormCell/index.vue'
 import PermissionBlock from '@/components/base/PermissionBlock/index.vue'
 import NumberStepper from '@/components/base/NumberStepper/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import FileConfigPanel from './components/FileConfigPanel.vue'
 import RateLimitConfigPanel from './components/RateLimitConfigPanel.vue'
@@ -633,37 +636,8 @@ onPullDownRefresh(async () => {
   white-space: nowrap;
 }
 
-.session-alert-box {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
+.session-alert-wrap {
   margin: 20rpx 24rpx 0;
-  padding: 18rpx 24rpx;
-  background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.2);
-  border-radius: 12rpx;
-}
-
-.session-alert-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32rpx;
-  height: 32rpx;
-  border-radius: 50%;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 20rpx;
-  font-weight: bold;
-  flex-shrink: 0;
-  line-height: 1;
-}
-
-.session-alert-text {
-  flex: 1;
-  font-size: 24rpx;
-  line-height: 1.4;
-  color: #2563eb;
 }
 
 .config-page :deep(.form-cell__body .number-stepper) {
@@ -680,7 +654,7 @@ onPullDownRefresh(async () => {
 
 .config-page :deep(.form-panel--flat) {
   border: none;
-  border-radius: 0;
+  border-radius: $radius-md;
   box-shadow: none;
 }
 
@@ -692,14 +666,14 @@ onPullDownRefresh(async () => {
   padding: 12rpx 24rpx;
   font-size: $font-size-sm;
   color: $color-warning;
-  background: rgba(230, 162, 60, 0.12);
-  border-top: 1px solid rgba(230, 162, 60, 0.22);
+  background: rgba(245, 158, 11, 0.12);
+  border-top: 1px solid rgba(245, 158, 11, 0.22);
   text-align: center;
 }
 
 .config-dirty--footer {
-  margin: 0;
-  border-radius: 0;
+  margin: 0 24rpx;
+  border-radius: $radius-sm;
 }
 
 .config-page-footer {

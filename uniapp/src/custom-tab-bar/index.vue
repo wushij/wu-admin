@@ -83,17 +83,18 @@ function switchTab(index: number, url: string) {
 
 .tab-bar__icon-wrap {
   position: relative;
-  width: 50rpx;
+  width: 68rpx;
   height: 50rpx;
-  border-radius: 16rpx;
+  border-radius: $radius-full;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform $duration-normal $ease-spring, background-color $duration-fast ease;
 }
 
 .tab-bar__icon-wrap--active {
-  background: rgba(1, 7, 16, 0.06);
+  background: rgba(1, 7, 16, 0.08);
+  transform: scale(1.04);
 }
 
 .tab-bar__badge {
@@ -123,7 +124,7 @@ function switchTab(index: number, url: string) {
   font-size: 18rpx;
   color: #94a3b8;
   font-weight: 500;
-  transition: all 0.25s ease;
+  transition: color $duration-fast ease, transform $duration-fast $ease-out;
 }
 
 .tab-bar__text--active {
