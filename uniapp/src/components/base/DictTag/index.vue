@@ -45,35 +45,37 @@ watch(
 
 <style lang="scss" scoped>
 .dict-tag {
-  display: inline-block;
-  padding: 4rpx 16rpx;
-  border-radius: 8rpx;
-  font-size: 22rpx;
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 18rpx;
+  border-radius: $radius-full;
+  font-size: $font-size-xs;
+  font-weight: $font-weight-semibold;
   line-height: 1.4;
 }
 
 .dict-tag--default {
-  color: #909399;
-  background: #f4f4f5;
+  color: $color-text-secondary;
+  background: $color-info-bg;
 }
 
 .dict-tag--primary {
-  color: #409eff;
-  background: #ecf5ff;
+  color: $color-primary;
+  background: $color-primary-muted;
 }
 
 .dict-tag--success {
-  color: #67c23a;
-  background: #f0f9eb;
+  color: #059669;
+  background: $color-success-bg;
 }
 
 .dict-tag--warning {
-  color: #e6a23c;
-  background: #fdf6ec;
+  color: #d97706;
+  background: $color-warning-bg;
 }
 
 .dict-tag--danger {
-  color: #f56c6c;
-  background: #fef0f0;
+  color: #dc2626;
+  background: $color-danger-bg;
 }
 </style>

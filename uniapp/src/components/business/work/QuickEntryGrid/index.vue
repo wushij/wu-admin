@@ -103,16 +103,30 @@ const gridStyle = computed(() => {
   align-items: center;
   padding: 20rpx 8rpx 16rpx;
   border-radius: $radius-md;
-  transition: transform 0.18s ease, background 0.18s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease;
 }
+
+/* #ifdef H5 */
+@media (hover: hover) and (pointer: fine) {
+  .entry-grid__item:hover {
+    transform: translateY(-4rpx);
+    background: rgba(79, 70, 229, 0.04);
+
+    .entry-grid__icon {
+      transform: scale(1.06);
+    }
+  }
+}
+/* #endif */
 
 .entry-grid__item:active {
   transform: scale(0.94);
-  background: rgba(79, 70, 229, 0.04);
+  background: rgba(79, 70, 229, 0.06);
 }
 
 .entry-grid__icon {
   margin-bottom: 12rpx;
+  transition: transform $duration-fast $ease-out;
 }
 
 .entry-grid__name {

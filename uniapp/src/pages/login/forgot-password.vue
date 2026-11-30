@@ -255,7 +255,7 @@ onMounted(loadConfig)
   justify-content: center;
   background: rgba(255, 255, 255, 0.12);
   border: 2rpx solid rgba(255, 255, 255, 0.22);
-  transition: all 0.25s ease;
+  transition: background-color $duration-normal ease, border-color $duration-normal ease, box-shadow $duration-normal ease;
 }
 
 .step-bar__item--active .step-bar__dot {

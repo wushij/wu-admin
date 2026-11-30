@@ -621,7 +621,11 @@ onPullDownRefresh(async () => {
   border: 1rpx solid $color-border-light;
   font-size: $font-size-sm;
   color: $color-text-secondary;
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, border-color $duration-fast ease, color $duration-fast ease;
+
+  &:active {
+    transform: scale(0.96);
+  }
 
   &--active {
     background: rgba(99, 102, 241, 0.12);
@@ -739,7 +743,7 @@ onPullDownRefresh(async () => {
   border-radius: 50%;
   border: 2rpx solid $color-border;
   background: $color-bg-card;
-  transition: all 0.2s ease;
+  transition: background-color $duration-fast ease, border-color $duration-fast ease, transform $duration-fast $ease-out;
 
   &--checked {
     border-color: #4f46e5;

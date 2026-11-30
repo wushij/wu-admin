@@ -1,53 +1,21 @@
-﻿---
+---
 name: backend-development
-description: 生产级 Java/Spring 后端工程方法论，涵盖代码组织与包分层、业务建模、API 设计、事务边界、数据一致性、并发与幂等、外部副作用、缓存、MQ、定时任务、可观测性、性能与测试。用于后端业务开发、新增或修改 API、订单／支付／审核等状态流转、并发与幂等设计、后端重构与 Code Review。单纯的 DDL、索引、SQL 深度优化请改用 mysql-design。
+description: 生产级后端工程方法论（支持 Java/Spring Boot、Go/Gin/GORM 等），涵盖单/多 Maven 贫血四层与 DDD 架构分层、DTO/Domain/PO 边界与外部防腐、业务建模、资金精度、校验安全与异常处理、事务与 After-Commit、并发幂等、外部超时控制、缓存、MQ、定时任务、WebSocket 长连接、可观测与测试、ORM 约定及 Java 新项目技术栈基线（Spring Boot 3.5/MyBatis-Plus/Sa-Token）。用于后端业务开发、项目搭架、API、订单／支付／审核状态流转、重构与 Code Review。单纯的 DDL、索引、SQL 深度优化请改用 mysql-design。
 ---
 
 # 高级后端工程（Senior Backend Engineering）
 
 <Purpose>
-本 Skill 用于生产级后端业务开发。
+本 Skill 用于生产级后端业务开发。目标不是"把接口写出来"，而是：**正确理解业务 + 建立清晰边界 + 保证数据一致性 + 处理异常与并发 + 控制副作用 + 保证可观测性 + 兼顾性能 + 保证可测试 + 降低长期维护成本**。
 
-目标不是：
-
-"把接口写出来"。
-
-而是：
-
-正确理解业务
-+
-建立清晰边界
-+
-保证数据一致性
-+
-处理异常与并发
-+
-控制副作用
-+
-保证可观测性
-+
-兼顾性能
-+
-保证可测试
-+
-降低长期维护成本
-
-最终交付必须同时满足：
-
-Business Correct
-+ Data Correct
-+ Concurrency Safe
-+ Failure Safe
-+ Observable
-+ Maintainable
-+ Production Ready
+最终交付必须同时满足：`Business Correct + Data Correct + Concurrency Safe + Failure Safe + Observable + Maintainable + Production Ready`。
 </Purpose>
 
 <Use_When>
 适用于以下后端开发任务：
 
-- Java / Spring Boot 业务开发
-- Controller / Application / Service / Domain 开发
+- Java / Spring Boot 或 Go / Gin / GORM 等后端业务开发
+- Controller(Handler) / Application / Service / Domain / Repo 开发
 - 新增或修改 API
 - 业务流程实现
 - 订单 / 支付 / 会员 / 审核 / 库存等状态流转
@@ -114,7 +82,7 @@ AI 生成的后端代码常见问题：
 6. **Consistency / Transaction Design** — 设计一致性和事务边界
 7. **Concurrency / Idempotency Analysis** — 并发和幂等分析
 8. **Failure Path Analysis** — 失败路径分析
-9. **代码组织与分层确认（Package & Layering Decision）** — 确定每个类应落在哪一层（见第 26 节）
+9. **代码组织与分层确认（Package & Layering Decision）** — 确定每个类应落在哪一层（见第 20 节）
 10. **Implementation** — 实现
 11. **Test / Build** — 测试和构建
 12. **Senior Backend Review** — 高级后端审查
@@ -172,18 +140,7 @@ AI 生成的后端代码常见问题：
 
 **优先复用现有能力。**
 
-**禁止未审计代码基线就重新创建：**
-
-Result / Response
-Exception
-Lock
-Retry
-Cache Wrapper
-MQ Wrapper
-Converter
-ThreadPool
-HTTP Client
-Permission Annotation
+**禁止未审计代码基线就重新创建：** `Result / Response`、`Exception`、`Lock`、`Retry`、`Cache Wrapper`、`MQ Wrapper`、`Converter`、`ThreadPool`、`HTTP Client`、`Permission Annotation`。
 
 **审计结论应当回答一个问题：这个项目已经提供了哪些基础设施？**
 
@@ -210,21 +167,16 @@ Permission Annotation
 
 任何核心业务开发前，必须先识别 Business Invariant（业务不变量）。
 
-**例如订单：**
-- 已支付订单不能再次支付
-- 已取消订单不能支付
-- 已退款金额不能超过实付金额
+**典型业务不变量：**
+- **资金与额度**：已退款金额不超实付，可用库存/余额不为负
+- **状态与时效**：终态记录不可被旧请求覆盖或逆向流转，有效期不无故倒退
+- **防重**：同一支付或回调不重复发放权益
 
-**会员：**
-- 有效期不能无理由倒退
-- 重复支付不能重复增加权益
-
-**审核：**
-- 已审核记录不能被旧请求覆盖
-- 状态流转必须符合合法路径
-
-**库存：**
-- 可用库存不能小于 0
+**资金与精度计算红线（P0 级底线）：**
+- **严禁使用 `float` / `double` / `float64` 直接参与金额、费率、折扣、余额运算**（二进制浮点数会产生精度丢失）。
+- **必须按宿主项目既有规范二选一**：
+  1. **以「分」为单位的整型运算**：全链路使用 `Long` / `int64` 存储和计算分，仅在展示或外部协议转换时格式化为元；
+  2. **高精度十进制类型**：如 Java `BigDecimal`（**禁止 `new BigDecimal(double)`**，必须用 `BigDecimal.valueOf(double)` 或 `new BigDecimal(String)`；**除法 `divide` 必须显式指定精度与舍入模式 `RoundingMode.HALF_UP`**，防止除不尽抛出 `ArithmeticException` 崩溃；判等必须用 `compareTo == 0` 而非 `equals`）。
 
 **业务规则必须由代码显式保护。**
 
@@ -302,14 +254,13 @@ CREATED
 
 **必须考虑：**
 - Rollback 条件
-- Checked Exception
-- 自调用导致事务失效
-- Proxy Boundary
-- Propagation
-- Isolation
-- 锁等待
-- Deadlock
-- Transaction Timeout
+- Checked Exception（Java 需显式配置 `rollbackFor = Exception.class`）
+- 自调用导致事务失效（Spring AOP Proxy Boundary）
+- Propagation 与 Isolation
+- 锁等待、Deadlock 与 Transaction Timeout
+- **事务提交后动作（After-Commit 铁律）**：
+  - **禁止在未提交的数据库事务内部直接淘汰/更新 Redis 缓存、发送 MQ 消息或触发外部通知**（否则一旦并发读穿透回填旧值，或事务在最后一步回滚，会导致缓存/消息与数据库永久不一致）。
+  - 缓存失效、异步消息发送、WebSocket 推送等动作，必须放在**事务成功提交之后**执行（如 Spring 使用 `TransactionSynchronizationManager.registerSynchronization(afterCommit)` 或 `@TransactionalEventListener(phase = AFTER_COMMIT)`；Go 在 `db.Transaction(func(tx *gorm.DB) error { ... })` 成功返回后再执行缓存清理与副作用）。
 
 **禁止：**
 
@@ -468,6 +419,10 @@ Timeout 但实际对方成功
 
 Retry 导致重复操作
 
+**强制超时与防雪崩控制（Timeout Redline）：**
+- 任何外部 HTTP / RPC / SMTP / 云存储 SDK 调用，**必须显式配置连接超时（Connect Timeout）与读写超时（Read/Write Timeout，或 Go `context.WithTimeout`）**。
+- **严禁使用无超时的默认客户端**（如裸 `new RestTemplate()` 或 `http.DefaultClient`），防止第三方接口抖动阻塞耗尽本服务连接池/工作线程导致级联雪崩。
+
 **禁止假装：**
 
 @Transactional
@@ -600,129 +555,24 @@ API 设计必须围绕业务语义。
 
 ## 13. DTO / Entity / VO Boundary
 
-禁止所有层共用一个对象。
+对象边界按第 20 节所选架构形态收敛，**禁止各层共用同一个对象**，**严禁将持久化表对象直接作为接口出入参暴露给前端**：
 
-**Entity：**
+- **贫血四层架构（默认）**：`DTO`（入参校验）、`VO`（出参展示与敏感字段脱敏）、`Entity`（数据库物理表映射）、`Converter`（三者互转与清洗）；不额外制造 `BO / DO / PO` 套娃。
+- **DDD 四层架构（复杂核心域）**：`DTO`（区分 `dto/command/` 写入与 `dto/query/` 查询）与 `VO` 归接口层；`Domain Model`（聚合根/实体/值对象，纯领域不依赖框架）与 `PO`（数据库持久化映射）严格隔离，由 `assembler` / `persistence/converter` 完成转换。
+- **外部模型防腐**：接入支付宝、微信或第三方 SDK 时，必须独立转换隔离外部协议，严禁让外部 DTO 直接污染核心业务层或领域层。
 
-用于 Persistence。
+## 14. 校验、安全与异常处理（Validation, Security & Exception）
 
-**Request DTO：**
+1. **分层校验（Validation）**：
+   - **Protocol Validation**：格式与必填校验（如 `@NotNull`、`@NotBlank`、`@Size`）；**禁止把业务规则全部塞进 Bean Validation，严禁仅依赖前端校验**。
+   - **Business Validation**：业务层面核查（订单是否存在、状态是否允许操作、金额与库存是否匹配等）。
+2. **安全边界（Security）**：
+   - 后端默认不信任客户端输入，必须检查 Authentication、Authorization、Data Ownership（防水平/垂直越权，如 `GET /order/detail?id=1001` 必须核验 `order.userId == currentUserId`）、Sensitive Data、File Upload、Injection 与 Mass Assignment。
+3. **异常处理（Exception）**：
+   - 异常须具备业务语义，区分 Business Exception、Validation Error、Infrastructure Error、Third-party Error 与 System Error；日志保留 Root Cause，并明确由谁处理、是否重试/回滚及对用户提示。
+   - **严禁吞掉异常**：禁止 `catch (Exception e) { return false; }` 或仅打日志不抛出/不处理。
 
-用于输入协议。
-
-**Response VO：**
-
-用于输出协议。
-
-**Domain Object：**
-
-根据项目实际需要使用。
-
-**不要机械追求：**
-
-Entity / DTO / BO / DO / PO / VO / Command / Query
-
-全部齐全。
-
-**对象数量应服务于：**
-
-边界隔离
-语义清晰
-变化控制
-
-而不是为了所谓分层而分层。
-
-## 14. Exception Handling
-
-异常必须有业务语义。
-
-**区分：**
-
-Business Exception
-Validation Error
-Infrastructure Error
-Third-party Error
-System Error
-
-**禁止：**
-```java
-catch (Exception e) {
-    return false;
-}
-```
-
-**也禁止：**
-
-catch 后只打印日志然后吞掉异常。
-
-**需要明确：**
-
-谁负责处理？
-是否重试？
-是否回滚？
-用户应该看到什么？
-日志应该记录什么？
-
-日志中保留 Root Cause。
-
-## 15. Validation
-
-参数校验分两层：
-
-**Protocol Validation**
-
-例如：
-
-@NotNull
-@NotBlank
-@Size
-
-**Business Validation**
-
-例如：
-
-订单是否存在
-订单是否属于当前用户
-状态是否允许操作
-金额是否一致
-库存是否足够
-
-**禁止把业务规则全部塞进 Bean Validation。**
-
-**也禁止：**
-
-仅依赖前端校验。
-
-## 16. Security Boundary
-
-后端默认不信任客户端输入。
-
-**必须检查：**
-
-Authentication
-Authorization
-Data Ownership
-Horizontal Privilege Escalation
-Vertical Privilege Escalation
-Sensitive Data
-Input Validation
-File Upload
-Injection
-Mass Assignment
-
-**例如：**
-
-```
-GET /order/detail?id=1001
-```
-
-不能因为 ID 合法，就允许当前用户查看。
-
-还要确认：
-
-order.userId == currentUserId。
-
-## 17. Performance
+## 15. Performance
 
 性能优化必须基于证据。
 
@@ -751,33 +601,29 @@ Premature Optimization。
 
 同时禁止明显的生产性能风险进入主干。
 
-## 18. Thread Pool / Async
+## 16. Thread Pool / Goroutine / Async
 
 **禁止随意：**
 
 ```java
-CompletableFuture.runAsync()
+CompletableFuture.runAsync() // Java 禁止使用公共 ForkJoinPool 承担生产业务任务
 ```
-
-使用公共 ForkJoinPool 承担生产业务任务。
+或裸起不受控的野协程（如 Go 中无 `recover`、无队列/并发数限制的无限 `go func()`）。
 
 **涉及异步时必须考虑：**
-- Executor
-- Queue Capacity
-- Core / Max Threads
-- Rejection Policy
-- Context Propagation
-- MDC
-- Trace
-- Exception Handling
-- Shutdown
-- Back Pressure
+- Executor / Worker Pool（显式自定义线程池或固定数量的带缓冲 Channel Worker）
+- Queue Capacity（有界队列，防 OOM）
+- Core / Max Threads（或最大并发协程数）
+- Rejection Policy / Back Pressure（队列满时的降级或丢弃策略）
+- Context Propagation（MDC / Trace ID / `context.Context` 透传）
+- Exception / Panic Handling（子线程异常捕获、Go 协程内必须有 `defer recover()` 防止单个协程 panic 导致整个进程崩溃）
+- Graceful Shutdown（停机时等待或安全刷盘）
 
-线程池不是：
+线程池 / 异步协程不是：
 
 "让接口变快"的按钮。
 
-## 19. Scheduler / Job
+## 17. Scheduler / Job
 
 定时任务必须考虑：
 
@@ -804,7 +650,7 @@ Cursor / Pagination
 Checkpoint
 Split
 
-## 20. Realtime / Long Connection
+## 18. Realtime / Long Connection
 
 **如果项目包含实时通信（WebSocket / Netty / Server-Sent Events / Long Polling），必须考虑：**
 
@@ -847,143 +693,18 @@ Split
 - 游戏 / 协作应用
 - 监控面板
 
-## 21. Observability
+## 19. 可观测、测试与变更边界（Logging, Testing & Change Boundary）
 
-生产级业务必须可追踪。
+1. **可观测与日志（Observability & Logging）**：
+   - 核心路径须保留 Structured Log、Trace ID、Business ID 与关键状态流转（如支付日志需能定位 `orderId`、`paymentOrderId`、`userId`、`channel`、`currentStatus`、`requestId`、`thirdPartyCode`），**严禁输出 Password、Token、身份证号等敏感信息**。
+   - **级别划分**：`INFO` 记关键状态变化、`WARN` 记可恢复异常、`ERROR` 记需人工介入的失败、`DEBUG` 记诊断细节；**禁止**在循环中大量打 `INFO`、完整打印超大对象/敏感请求或把正常业务分支打成 `ERROR`。
+2. **风险驱动测试（Testing）**：
+   - 保护业务规则而非凑测试数量，严禁只测 Happy Path；优先覆盖 Business Invariant、State Transition、Boundary Condition、并发、幂等与 Failure Path（至少思考：正常成功、重复调用、非法状态、数据不存在、权限错误、第三方失败、超时、边界值）。
+3. **兼容与重构边界（Compatibility & Refactoring）**：
+   - **向后兼容**：修改已有生产接口须兼容 Old Client、Existing Data、MQ 消息、枚举值与数据库；禁止随意删改字段语义、枚举含义或 Response Structure（确需破坏性变更须显式说明）。
+   - **重构克制**：开发新需求禁止“顺便重构整个模块”；仅当现有实现阻塞正确开发或存在明显 P0/P1 设计问题时才扩大重构 Scope。
 
-**核心路径应具备：**
-- Structured Log
-- Trace ID
-- Business ID
-- Error Context
-- Important State Transition
-
-**例如支付问题：**
-
-日志不能只有：
-
-payment failed
-
-应该能够定位：
-
-orderId
-paymentOrderId
-userId
-channel
-currentStatus
-requestId
-thirdPartyCode
-
-**但禁止在日志中输出：**
-
-Password
-Token
-Full ID Card
-Sensitive Personal Data
-
-## 22. Logging
-
-日志不是越多越好。
-
-**INFO：**
-
-关键业务状态变化。
-
-**WARN：**
-
-可恢复但异常的业务情况。
-
-**ERROR：**
-
-真正需要人工关注的失败。
-
-**DEBUG：**
-
-诊断细节。
-
-**禁止：**
-
-循环中大量 INFO
-完整打印超大对象
-完整打印敏感 Request
-正常业务分支 ERROR
-
-## 23. Testing
-
-根据业务风险决定测试层级。
-
-**优先测试：**
-
-Business Invariant
-State Transition
-Boundary Condition
-Concurrency-sensitive Logic
-Idempotency
-Failure Path
-
-**不要只测：**
-
-Happy Path。
-
-**核心业务至少思考：**
-
-正常成功
-重复调用
-非法状态
-不存在数据
-权限错误
-第三方失败
-超时
-边界值
-
-测试数量不是目标。
-
-保护业务规则才是目标。
-
-## 24. Backward Compatibility
-
-修改已有生产接口时必须考虑：
-
-Old Client
-Existing Data
-Existing Consumer
-Existing MQ Message
-Existing Enum Value
-Database Compatibility
-
-**禁止随意：**
-
-删除字段
-修改字段语义
-修改枚举值含义
-修改 API Response Structure
-
-如果需要破坏性变更，必须显式说明。
-
-## 25. Refactoring Boundary
-
-开发新需求时禁止：
-
-"顺便把整个模块重构一下"。
-
-**必须区分：**
-
-Required Refactor
-Nice-to-have Refactor
-
-**只有：**
-
-当前实现已经阻塞正确开发
-
-或者：
-
-存在明显 P0/P1 设计问题
-
-才扩大重构范围。
-
-不要为了代码洁癖扩大 Scope。
-
-## 26. 代码组织与目录分层（Code Organization & Package Layout）
+## 20. 代码组织与目录分层（Code Organization & Package Layout）
 
 业务正确性达标，不等于工程结构达标。
 代码放在哪个包、职责由谁承担、一个类承担多少，属于同等重要的交付标准。
@@ -1047,24 +768,21 @@ order/
 分层指按职责划分包与类，且调用方向单向收敛：
 
 ```
-Controller
-  → Service
-  → Domain / DAO
-  → Mapper
-  → Entity
-  → Database
+Java 贫血四层（默认）：Controller → Service → DAO（按需）→ Mapper → Entity → Database
+Java DDD 四层（复杂域）：Interfaces/API → Application → Domain ← Infrastructure(DAO/Mapper/Client) → PO → Database
+Go / Gin 典型分层：     Handler → Service → Repo → Model → Database
 ```
 
 **各层职责边界：**
 
 ```
-controller    接收请求、参数校验、调用 Service、返回统一响应
-service       业务编排、事务边界、领域规则、跨模块 API 调用
-dao           业务层统一数据入口，可组合多个 Mapper
-mapper        单表 / 单 SQL 数据访问
-entity        数据库映射，禁止作为出入参
-dto / vo      输入协议 / 输出协议
-converter     对象转换
+controller / handler  接收请求、参数绑定与校验、调用 Service、返回统一响应（严禁直接写 SQL / GORM）
+service               业务编排、事务边界、领域规则、跨模块调用（严禁依赖 HTTP Context 如 Gin Context / HttpServletRequest）
+dao / repo            数据访问层，封装 DB 查询与批量回填
+mapper                单表 / 单 SQL 数据访问（Java MyBatis 场景）
+entity / model        数据库表结构映射，禁止直接作为未脱敏的协议出入参暴露敏感字段
+dto / vo              输入协议 / 输出协议
+converter             对象转换
 ```
 
 反向依赖必须通过 VO / Converter 或模块 API 完成，禁止把 Entity 或 Mapper 暴露给上层或跨模块。
@@ -1075,7 +793,7 @@ converter     对象转换
 
 ### 3. 单 Maven 与多 Maven 工程落地范式（Architecture Selection）
 
-根据工程架构形态，团队应统一遵循以下两套分层标准，禁止层级变形与随意命名：
+根据工程架构形态，团队应统一遵循以下三套分层标准，禁止层级变形与随意命名：
 
 #### 形态一：单 Maven 业务模块标准骨架（7 包黄金模型）
 适用于：中大型单体管理系统、敏捷交付项目。特点是**职责外显、无多余套娃、开发效率最高**。
@@ -1093,28 +811,79 @@ converter     对象转换
 └── converter/         # DTO / Entity / VO 互转与数据清洗
 ```
 
-#### 形态二：多 Maven 独立子工程标准骨架（9 包工业级模型）
-适用于：多子模块物理硬隔离、微服务预备工程。特点是**强防腐、杜绝编译循环依赖、随时无缝微服务化**。
+#### 形态二：多 Maven 独立子工程 DDD 四层骨架（微服务预备模型）
+适用于：多子模块物理硬隔离、复杂核心业务、需要随时平滑拆分为微服务的工程。特点是**模块间契约防腐、杜绝编译循环依赖、领域逻辑脱离框架可单测**。
 
-```
-<project>-<module>/
+```text
+<project>-common/          # 纯 Java 通用子模块（result / exception / constant / enums / validation / util），不认识业务
+<project>-support/         # 依赖框架的技术底座子模块（persistence PO基类、cache 封装、lock 分布式锁），不含业务
+<project>-bootstrap/       # 启动入口模块：全局 config/ Bean 装配与 web/ HTTP 横切（filter / interceptor / handler / advice）
+
+<project>-<module>/        # 独立业务子工程（例如 <project>-order；微服务拆分时可将 api/ 抽为独立 <project>-order-api 模块）
 └── src/main/java/com/<project>/<module>/
-    ├── api/               # 跨模块内部调用契约实现（供兄弟模块内部调用的纯 Java 接口/RPC，打破编译循环依赖）
-    ├── controller/        # 面向前端的 HTTP / RESTful 入出口，面向外部客户端
-    ├── dto/               # 前端入参数据传输对象
-    ├── vo/                # 前端出参视图展示对象
-    ├── service/           # 核心业务逻辑编排契约（面向接口编程）
-    │   └── impl/          # 业务具体实现类
-    ├── dao/               # 常驻数据防腐门面：收拢缓存、多表动态 SQL，保护业务层不受底层表结构干扰
-    ├── mapper/            # 底层持久化映射（MyBatis-Plus BaseMapper）
-    ├── entity/            # 数据库物理表实体
-    └── converter/         # DTO / Entity / VO 映射转换器
+    ├── api/               # 跨模块内部调用契约（供兄弟模块调用的纯 Java Facade/RPC 接口及内部出入参，打破编译循环依赖）
+    ├── interfaces/        # 外部接入层（面向前端 HTTP / MQ 入口，与内部跨模块 api/ 隔离）
+    │   ├── controller/    # 仅参数绑定与转发，不写业务判断
+    │   ├── dto/command/   # 写入参（带校验注解，按用例裁剪）
+    │   ├── dto/query/     # 读入参（仅含查询条件与分页）
+    │   └── vo/            # 前端出参视图，允许跨聚合拼装
+    ├── application/       # 用例编排层：事务边界、调领域、After-Commit 发事件、调外部/兄弟模块
+    │   ├── *AppService    # 写用例入口，一方法一用例，不含领域规则
+    │   ├── *QueryService  # 读用例入口，经 dao/ReadMapper 绕过领域直接查并转 VO
+    │   ├── *ApiImpl       # 实现对外暴露的 api/ 内部契约（委托给 AppService / QueryService）
+    │   └── assembler/     # Domain 与接口层/内部契约对象互转，隔离模型
+    ├── domain/            # 纯业务规则层；不依赖 Spring / ORM 框架，可脱离容器单测
+    │   ├── model/         # 聚合根、实体与值对象，状态变更与业务不变式收敛于此
+    │   ├── service/       # 跨聚合、无自然归属的无状态领域服务
+    │   ├── repository/    # 持久化能力接口声明，只写接口不写实现
+    │   └── event/         # 领域事件定义，由应用层在事务提交后发布
+    └── infrastructure/    # 依赖倒置实现 domain 接口，物理隔离技术细节
+        ├── persistence/
+        │   ├── po/        # 数据库表映射（继承 support/persistence 基类），严禁进入 domain
+        │   ├── dao/       # 实现 repository 接口（PO↔Model 转换、缓存装饰、多表查询）
+        │   ├── mapper/    # 纯 SQL 与结果映射（MyBatis-Plus BaseMapper），不含业务判断
+        │   └── converter/ # PO 与 Domain Model 互转（或收拢在 dao 内）
+        └── client/        # 外部系统及兄弟模块防腐层，把第三方/外部契约模型转成领域语言
 ```
 
-#### 两者核心裁剪与取舍原则：
-1. **单 Maven 砍掉内部调用 `api/`**：兄弟模块在同一进程和 Classpath 下，直接依赖注入 Service，避免接口与实现类多写一套；
-2. **单 Maven 的 `dao/` 采用“按需出现”**：80% 单表常规 CRUD 业务允许 Service 直接调用 Mapper，杜绝写纯透传的空壳 DAO；
-3. **多 Maven 必须常驻 `api/` 与 `dao/`**：`api` 彻底解决多 Maven 模块间循环依赖死锁并支持平滑微服务化，`dao` 筑牢数据访问防腐墙。
+#### 形态三：DDD 四层充血模型标准骨架（复杂核心业务域适用）
+适用于：订单、支付、履约、风控等业务规则密集、状态变更频繁、需要领域模型脱离框架单测的复杂模块。
+
+```
+<root>/
+├─ common/              # 与框架无关的通用件（result/exception/constant/enums/validation/util），不认识业务
+├─ support/             # 依赖框架的技术组件（persistence/po基类、cache封装、lock分布式锁），不含业务
+├─ config/              # Bean 装配与框架参数，不写业务分支
+├─ web/                 # HTTP 横切（handler全局异常、interceptor鉴权租户、filter链路日志、advice脱敏包装）
+└─ <domain-module>/     # 例如 order/
+   ├─ interfaces/       # 【单模块也可用 api/；多 Maven 须用 interfaces/ 以区分跨模块 api/】
+   │  ├─ controller/    # 仅参数绑定与转发，不写业务判断
+   │  ├─ dto/command/   # 写入参，带校验注解，按用例裁剪
+   │  ├─ dto/query/     # 读入参，仅含查询条件与分页
+   │  └─ vo/            # 出参视图，允许跨聚合拼装
+   ├─ application/      # 用例编排：定事务边界、调领域、After-Commit 发事件、调外部
+   │  ├─ *AppService    # 写用例入口，一方法一用例，不含领域规则
+   │  ├─ *QueryService  # 读用例入口，经 dao/ReadMapper 绕过领域直接查并转 VO
+   │  └─ assembler/     # Domain 与应用层/接口层对象互转，隔离两侧模型
+   ├─ domain/           # 纯业务规则；不依赖 Spring/ORM 框架，可脱离容器单测
+   │  ├─ model/         # 聚合根、实体与值对象，状态变更与业务不变式收敛于此
+   │  ├─ service/       # 跨聚合、无自然归属的无状态领域服务
+   │  ├─ repository/    # 持久化能力接口声明，只写接口不写实现
+   │  └─ event/         # 领域事件定义，由应用层在事务提交后（After-Commit）发布
+   └─ infrastructure/   # 依赖倒置实现 domain 接口，可整体替换
+      ├─ persistence/
+      │  ├─ po/         # 数据库表映射（继承 support/persistence 基类），严禁进入 domain
+      │  ├─ dao/        # 实现 repository 接口：PO↔Model 转换、缓存装饰、事务适配
+      │  ├─ mapper/     # 纯 SQL 与结果映射，不含业务判断
+      │  └─ converter/  # PO 与 Domain Model 互转（或收拢在 dao 内）
+      └─ client/        # 外部系统防腐层，把第三方模型转换为领域语言
+```
+
+#### 三种形态的取舍与演进原则：
+1. **单 Maven 常规 CRUD / 敏捷交付 → 形态一（贫血四层 7 包模型）**：砍掉内部 `api/` 且 `dao/` 按需出现，80% 简单单表由 Service 直连 Mapper。
+2. **多 Maven 物理隔离 / 微服务预备 → 形态二（多 Maven DDD 四层骨架）**：严禁兄弟模块互相直连 `domain` 或 `dao`，跨模块调用走 `api/` 并经由下游 `infrastructure/client/` 防腐隔离。
+3. **单 Maven 复杂核心域 → 形态三（单 Maven DDD 四层骨架）**：保留单工程目录便利性，核心业务按 `interfaces(或api) / application / domain / infrastructure` 严格分层，`domain/` 零框架注解、不直接引用 `PO`。
+4. **项目一致性优先**：已有项目严格遵循现有骨架，勿在同一服务内随意混搭包结构。
 
 ### 4. 禁止把所有逻辑写在一个类里
 
@@ -1152,7 +921,7 @@ OrderUtil
 OrderProcessor
 ```
 
-拆分不得与本 Skill 第 25 节冲突：只调整当前需求涉及的结构，不顺手重构无关模块。
+拆分不得与本 Skill 第 19 节冲突：只调整当前需求涉及的结构，不顺手重构无关模块。
 
 ### 5. 交付前自检
 
@@ -1160,7 +929,7 @@ OrderProcessor
 □ 新增类是否放进了正确的业务领域目录，而不是丢进公共目录
 □ 目录中的类是否仍属于同一业务领域
 □ Controller 是否只做协议层工作
-□ 数据访问是否符合规范（多 Maven 架构或复杂多表/缓存必须通过 DAO；单 Maven 简单单表允许直接注入 Mapper）
+□ 数据访问是否符合所选架构（单 Maven 贫血简单单表直连 Mapper、复杂走 DAO；DDD 经 `domain/repository` 与 `infrastructure/persistence/po` 隔离，`*QueryService` 直查返回 VO）
 □ 是否把所有逻辑堆在单个类或单个方法中
 □ 是否又制造了 XxxUtil / XxxHelper 这类无边界容器
 □ 新增目录是否有明确职责，是否与既有目录重复
@@ -1168,197 +937,9 @@ OrderProcessor
 
 **违反上述规则时：**不要为了快速交付继续扩大错误结构。优先把当前功能涉及的部分调整为正确结构，再继续开发。
 
-## 27. Design Pattern / Abstraction
+**避免过度抽象与晦涩命名：** 简单业务保持直白代码，不要为简单逻辑强套空壳抽象；禁止制造 `AbstractStrategyFactoryManager`、`CommonProcessorFactory`、`BaseHandlerManager` 等命名，优先使用 `PaymentProcessor`、`DiscountPolicy`、`OrderValidator` 等业务语义命名。
 
-高级后端工程允许并鼓励合理使用设计模式。
-
-设计模式的目标是：
-
-降低真实业务复杂度
-+
-隔离变化
-+
-提升扩展性
-+
-减少重复分支
-+
-提高代码语义
-
-而不是增加文件数量。
-
-遇到以下情况，应主动评估设计模式：
-
-### Strategy
-
-当同一业务能力存在多种可替换算法 / 渠道 / 规则，例如：
-
-- Payment Channel
-- Discount Rule
-- Recommendation Strategy
-- Competition Format
-- Notification Channel
-
-如果逻辑会继续扩展，优先考虑 Strategy。
-
-### Factory
-
-当对象或策略的创建过程：
-
-- 存在类型选择
-- 创建逻辑复杂
-- 调用方不应关心具体实现
-
-可以考虑 Factory / Registry。
-
-避免调用方出现大量：
-
-```java
-if (type == A)
-else if (type == B)
-else if (type == C)
-```
-
-### Template Method
-
-当多个业务流程：
-
-整体流程一致，但局部步骤存在差异，
-
-例如：
-
-validate
-→ prepare
-→ execute
-→ postProcess
-
-可以考虑 Template Method。
-
-### Chain of Responsibility
-
-当一个请求需要经过多个独立处理节点：
-
-Validation
-→ Risk Check
-→ Permission
-→ Business Rule
-→ Enrichment
-
-并且节点：
-
-可以扩展
-可以组合
-可以按顺序执行
-
-可以考虑责任链。
-
-### State / State Machine
-
-当业务存在：
-
-复杂状态
-+
-大量状态转换规则
-+
-不同状态具有不同行为
-
-可以考虑 State Pattern / State Machine。
-
-但简单状态判断不要强行状态模式化。
-
-### Adapter
-
-第三方系统接入时：
-
-External Model
-≠
-Internal Domain Model
-
-优先通过 Adapter 隔离外部协议。
-
-不要让：
-
-支付宝 DTO
-微信 DTO
-第三方 SDK Object
-
-直接污染核心业务层。
-
-### Observer / Domain Event
-
-当一个核心业务动作完成后：
-
-多个后续动作不应该强耦合在主流程中，
-
-例如：
-
-Order Paid
-→ Member Growth
-→ Coupon
-→ Notification
-→ Analytics
-
-可以考虑 Event / Observer。
-
-但必须结合：
-
-事务一致性
-消息可靠性
-失败补偿
-
-不能因为用了事件就忽略一致性问题。
-
-### Pattern Decision Rule
-
-使用设计模式前回答：
-
-1. 当前是否真的存在变化点？
-2. 这个变化点未来是否可能继续扩展？
-3. 当前 if/else 是否已经开始影响维护性？
-4. 模式是否让业务语义更加清晰？
-5. 新增一个实现时是否能减少修改已有代码？
-6. 引入模式后的理解成本是否低于原来的复杂度？
-
-如果答案大部分为否：
-
-保持简单。
-
-如果答案大部分为是：
-
-应主动进行合理抽象。
-
-**原则：**
-
-```
-Simple Business
-→ Simple Code
-
-Growing Complexity
-→ Appropriate Abstraction
-
-Stable Variation Point
-→ Design Pattern
-```
-
-**业务语义优先于模式名称。**
-
-不要为了证明使用了模式而创造：
-
-AbstractStrategyFactoryManager
-CommonProcessorFactory
-BaseHandlerManager
-
-**优先使用业务语言：**
-
-PaymentProcessor
-DiscountPolicy
-QualificationRule
-OrderValidator
-RefundHandler
-NotificationSender
-
-设计模式可以存在，但代码首先应该表达业务。
-
-## 28. ORM 使用（项目既有约定）
+## 21. ORM 使用（项目既有约定）
 
 **重要：ORM 风格是模块既有约定，不是根据场景自由选择。**
 
@@ -1387,9 +968,19 @@ NotificationSender
 
 **如果项目只使用一种 ORM：** 遵循项目约定。
 
-**如果所在模块允许在同一模块内并存多种 ORM 风格，且这是该模块的既有约定：** 按既有分工使用，不要新增第三种风格。
+**如果所在模块允许按既有分工并存多种 ORM 风格：** 按既有分工使用，严禁新增第三种风格或因个人偏好自行切换。
 
-**禁止：** 以"这个场景更适合某种 ORM"为理由，在既定模块内自行切换或引入 ORM 风格。哪怕是局部最优选择，也属于架构决定，不是业务需求的一部分。
+## 22. 新项目默认技术栈基线（Java / Spring Boot 栈）
+
+**仅新建 Java 项目且用户未另行指定时使用；已有项目严格以现有 `pom.xml` 为准，不影响 Go 等其他技术栈。**
+
+| 组件 / 工具 | 推荐版本基线 | 版本耦合与坐标约束 |
+| --- | --- | --- |
+| **JDK** | `21`（最低 `17`） | `Spring Boot 3.5` 硬性要求，禁止用 JDK 8/11 |
+| **Maven** | `3.10.x` | 稳定生产构建基线 |
+| **Spring Boot** | `3.5.16` | `jakarta.*` 生态，勿与 Boot 2/4 坐标混用 |
+| **MyBatis-Plus** | `3.5.18` | 必须使用 `mybatis-plus-spring-boot3-starter` |
+| **Sa-Token** | `1.46.0` | 必须使用 `sa-token-spring-boot3-starter`（Redis 集成加 `sa-token-redis-jackson`） |
 
 </Core_Engineering_Rules>
 
@@ -1466,14 +1057,7 @@ P2 不允许无限扩大当前任务。
 
 **一、Review 维度全部通过**
 
-以 `<Senior_Backend_Review>` 列出的维度为准，逐项确认无 P0 / P1：
-
-```
-Business Correctness / Domain Boundary / State Transition / Transaction
-Consistency / Concurrency / Idempotency / Failure Path / External Side Effect
-Cache / MQ / API / Exception / Security / Performance / Observability
-Testing / Maintainability / Compatibility / Package Layout & Layering
-```
+以 `<Senior_Backend_Review>` 列出的 20 个维度为准，逐项确认无 P0 / P1。
 
 **二、交付条件**
 
@@ -1551,40 +1135,10 @@ SQL 性能：backend-development（识别问题）→ mysql-design（Index / EXP
 
 <Final_Notes>
 
-## 本 Skill 的定位
+## 适用边界与兼容性
 
-**backend-development 负责：**
-
-高级后端业务工程（How to build correctly）
-
-**不负责：**
-
-数据库设计（mysql-design）
-前端实现（senior-frontend）
-UI 设计（ui-design）
-
-## 适用边界
-
-**本 Skill 覆盖：** 后端业务正确性、事务与一致性、并发与幂等、外部副作用、安全与校验、可观测性、性能风险识别、代码组织与分层。
-
-**本 Skill 不覆盖：** 数据库 DDL 与索引设计、SQL 深度优化（使用 `mysql-design`）、前端实现（使用 `senior-frontend`）、视觉设计决策（使用 `ui-design`）。
-
-涉及上述内容时，本 Skill 只负责识别问题并交接口，不重复展开对应方法论。
-
-## 兼容性
-
-本 Skill 设计为跨项目通用：
-- 商城
-- 赛事
-- SaaS
-- 企业系统
-- 后台管理
-- 即时零售
-- AI Application
-- 普通业务系统
-
-核心工程方法论保持项目无关。
-
-不绑定任何具体项目、框架版本或组织内部的命名约定。
+- **覆盖范围**：后端业务正确性、事务与一致性、并发与幂等、外部副作用、安全与校验、可观测性、性能风险识别、代码组织与分层。
+- **不覆盖范围**：数据库 DDL 与索引/SQL 深度优化（交由 `mysql-design`）、前端实现（交由 `senior-frontend`）、视觉设计决策（交由 `ui-design`）。
+- **跨项目通用**：适用于商城、赛事、SaaS、企业系统、后台管理、即时零售、AI 应用及普通业务系统；不绑定具体项目、既有框架版本或组织内部命名约定（第 22 节仅作新建 Java 项目默认基线）。
 
 </Final_Notes>

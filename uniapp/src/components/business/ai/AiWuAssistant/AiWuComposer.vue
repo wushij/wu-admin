@@ -280,6 +280,7 @@ import { computed, ref, watch } from 'vue'
 import IconFont from '@/components/base/IconFont/index.vue'
 import AiWuAttachmentTray from './AiWuAttachmentTray.vue'
 import { useAiWuAttachments } from '@/composables/aiWu/useAiWuAttachments'
+import { openLightbox } from '@/utils/app-lightbox'
 import type { AiWuAttachment } from '@/store/aiWu'
 
 const props = withDefaults(
@@ -389,7 +390,7 @@ async function retryAttachment(index: number) {
 function previewImage(url: string) {
   if (!url) return
   const urls = previewImages.value.length > 0 ? previewImages.value : [url]
-  uni.previewImage({ urls, current: url })
+  openLightbox({ urls, current: url })
 }
 
 function submit() {

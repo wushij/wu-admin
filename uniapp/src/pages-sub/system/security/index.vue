@@ -193,122 +193,37 @@
       </FadeIn>
     </scroll-view>
 
-    <!-- 事件详情 -->
-    <view v-if="detailVisible && activeEvent" class="security-modal" @click="detailVisible = false">
-      <view class="security-modal__card" @click.stop>
-        <text class="security-modal__title">安全拦截详情</text>
+    <SecurityDetailSheet
+      v-model:visible="detailVisible"
+      :event="activeEvent"
+      :can-block="canBlock"
+      :can-delete="canDelete"
+      :format-event-type-name="formatEventTypeName"
+      :event-type-tone="eventTypeTone"
+      @block="blockFromDetail"
+      @delete="deleteFromDetail"
+    />
 
-        <view class="security-detail__row">
-          <text class="security-detail__label">事件类型</text>
-          <DictTag :label="formatEventTypeName(activeEvent.eventType)" :effect="eventTypeTone(activeEvent.eventType)" />
-        </view>
-        <view class="security-detail__row">
-          <text class="security-detail__label">客户端 IP</text>
-          <text class="security-detail__value">{{ activeEvent.ipaddr }}</text>
-        </view>
-        <view class="security-detail__row">
-          <text class="security-detail__label">请求端点</text>
-          <text class="security-detail__value">{{ activeEvent.requestMethod }} {{ activeEvent.requestUri }}</text>
-        </view>
-        <view class="security-detail__row">
-          <text class="security-detail__label">风险分值</text>
-          <text class="security-detail__value">本次 +{{ activeEvent.riskDelta }}，当前 {{ activeEvent.totalRiskScore }} 分</text>
-        </view>
-        <view class="security-detail__row">
-          <text class="security-detail__label">拦截时间</text>
-          <text class="security-detail__value">{{ formatDateTime(activeEvent.createTime, true) }}</text>
-        </view>
+    <SecuritySubjectEventsSheet
+      v-model:visible="subjectEventsVisible"
+      :loading="subjectEventsLoading"
+      :subject="activeSubject"
+      :events="subjectEvents"
+      :format-subject-title="formatSubjectTitle"
+      :format-event-type-name="formatEventTypeName"
+      :event-type-tone="eventTypeTone"
+    />
 
-        <text class="security-detail__label security-detail__label--block">触发原因</text>
-        <text class="security-detail__reason">{{ activeEvent.reason || '—' }}</text>
-
-        <text class="security-detail__label security-detail__label--block">User-Agent</text>
-        <view class="security-detail__ua">
-          <text>{{ activeEvent.userAgent || '无 User-Agent 头' }}</text>
-        </view>
-
-        <view class="security-modal__actions">
-          <button v-if="canBlock" class="security-action-btn security-action-btn--danger" @click="blockFromDetail">
-            拉黑主体
-          </button>
-          <button v-if="canDelete" class="security-action-btn" @click="deleteFromDetail">删除</button>
-          <button class="security-action-btn" @click="detailVisible = false">关闭</button>
-        </view>
-      </view>
-    </view>
-
-    <!-- 风险主体最近事件 -->
-    <view v-if="subjectEventsVisible" class="security-modal" @click="subjectEventsVisible = false">
-      <view class="security-modal__card" @click.stop>
-        <text class="security-modal__title">最近安全事件</text>
-
-        <view v-if="activeSubject" class="security-subject-summary">
-          <DictTag
-            :label="activeSubject.principalType === 'user' ? '账号' : 'IP'"
-            :effect="activeSubject.principalType === 'user' ? 'primary' : 'default'"
-          />
-          <text class="security-risk__ip">{{ formatSubjectTitle(activeSubject) }}</text>
-          <text class="security-risk__score">{{ activeSubject.riskScore }} 分 · {{ activeSubject.riskLevelText }}</text>
-        </view>
-
-        <view v-for="item in subjectEvents" :key="item.id" class="security-subject-event">
-          <view class="security-subject-event__head">
-            <DictTag :label="formatEventTypeName(item.eventType)" :effect="eventTypeTone(item.eventType)" />
-            <text class="security-card__score">+{{ item.riskDelta }}</text>
-          </view>
-          <text class="security-card__reason">{{ item.reason || '—' }}</text>
-          <view class="security-card__row">
-            <text class="security-card__time">{{ formatDateTime(item.createTime, true) }}</text>
-            <text class="security-card__time">累计 {{ item.totalRiskScore }} 分</text>
-          </view>
-        </view>
-
-        <text v-if="subjectEventsLoading" class="security-subject-loading">加载中…</text>
-        <EmptyState
-          v-if="!subjectEventsLoading && !subjectEvents.length"
-          title="该主体最近没有安全事件"
-          icon="shield-o"
-        />
-
-        <view class="security-modal__actions">
-          <button class="security-action-btn" @click="subjectEventsVisible = false">关闭</button>
-        </view>
-      </view>
-    </view>
-
-    <!-- 手动封禁 -->
-    <view v-if="blockVisible" class="security-modal" @click="blockVisible = false">
-      <view class="security-modal__card" @click.stop>
-        <text class="security-modal__title">手动封禁风险主体</text>
-
-        <text class="security-form__label">目标主体</text>
-        <input
-          v-model="blockForm.principal"
-          class="security-input"
-          placeholder="用户 ID 或 IP，例如 user:12 / 1.2.3.100"
-        />
-
-        <text class="security-form__label">封禁时长</text>
-        <view class="security-input security-input--picker" @click="pickDuration">
-          <text>{{ blockDurationLabel }}</text>
-          <text class="security-input__arrow">›</text>
-        </view>
-
-        <text class="security-form__label">封禁原因</text>
-        <input v-model="blockForm.reason" class="security-input" placeholder="例如：恶意扫描 / 批量刷接口" />
-
-        <view class="security-modal__actions">
-          <button class="security-action-btn" @click="blockVisible = false">取消</button>
-          <button
-            class="security-action-btn security-action-btn--danger"
-            :loading="blocking"
-            @click="confirmBlock"
-          >
-            确认封禁
-          </button>
-        </view>
-      </view>
-    </view>
+    <SecurityBlockSheet
+      v-model:visible="blockVisible"
+      v-model:principal="blockForm.principal"
+      v-model:reason="blockForm.reason"
+      :duration-label="blockDurationLabel"
+      :blocking="blocking"
+      :principal-error="blockPrincipalError"
+      @pick-duration="pickDuration"
+      @confirm="confirmBlock"
+    />
 
     <AppDialogHost />
   </view>
@@ -330,6 +245,9 @@ import StatGrid from '@/components/base/StatGrid/index.vue'
 import type { StatItem } from '@/components/base/StatGrid/index.vue'
 import PermissionBlock from '@/components/base/PermissionBlock/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
+import SecurityDetailSheet from './components/SecurityDetailSheet.vue'
+import SecuritySubjectEventsSheet from './components/SecuritySubjectEventsSheet.vue'
+import SecurityBlockSheet from './components/SecurityBlockSheet.vue'
 import { usePageList } from '@/composables/base/usePageList'
 import { useModulePermission } from '@/composables/base/useModulePermission'
 import {
@@ -507,10 +425,14 @@ const activeEvent = ref<SecurityEventVO | null>(null)
 
 const blockVisible = ref(false)
 const blocking = ref(false)
+const blockPrincipalError = ref('')
 const blockForm = reactive({
   principal: '',
   duration: 3600,
   reason: '',
+})
+watch(() => blockForm.principal, () => {
+  if (blockPrincipalError.value) blockPrincipalError.value = ''
 })
 const blockDurationOptions = [
   { label: '1 小时', value: 3600 },
@@ -769,6 +691,7 @@ async function handleUnblock(item: RiskSubjectVO) {
 }
 
 function openBlock(principal = '') {
+  blockPrincipalError.value = ''
   blockForm.principal = principal
   blockForm.duration = 3600
   blockForm.reason = principal ? '管理员从事件明细中手动拉黑' : '管理员手动封禁'
@@ -791,9 +714,10 @@ async function pickDuration() {
 async function confirmBlock() {
   const principal = blockForm.principal.trim()
   if (!principal) {
-    uni.showToast({ title: '请输入待封禁的主体或 IP', icon: 'none' })
+    blockPrincipalError.value = '请输入待封禁的用户 ID 或客户端 IP'
     return
   }
+  blockPrincipalError.value = ''
   blocking.value = true
   try {
     await blockRiskSubject(principal, blockForm.duration, blockForm.reason.trim() || '管理员手动封禁')
@@ -913,7 +837,11 @@ onPullDownRefresh(async () => {
   color: $color-text-secondary;
   background: $color-bg-muted;
   border: 1px solid rgba(226, 232, 240, 0.85);
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, border-color $duration-fast ease, color $duration-fast ease;
+
+  &:active {
+    transform: scale(0.95);
+  }
 }
 
 .security-chip--active {
@@ -1128,170 +1056,5 @@ onPullDownRefresh(async () => {
   margin-top: 4rpx;
   font-size: $font-size-xs;
   color: $color-text-secondary;
-}
-
-.security-subject-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-bottom: 20rpx;
-}
-
-.security-subject-event {
-  padding: 20rpx 0;
-  border-bottom: 1px solid $color-border-light;
-}
-
-.security-subject-event:last-of-type {
-  border-bottom: none;
-}
-
-.security-subject-event__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12rpx;
-}
-
-.security-subject-loading {
-  display: block;
-  padding: 32rpx 0;
-  text-align: center;
-  font-size: $font-size-sm;
-  color: $color-text-secondary;
-}
-
-.security-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40rpx;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.security-modal__card {
-  width: 100%;
-  max-height: 80vh;
-  overflow-y: auto;
-  padding: 36rpx 28rpx;
-  border-radius: $radius-lg;
-  background: $color-bg-card;
-  box-sizing: border-box;
-}
-
-.security-modal__title {
-  display: block;
-  margin-bottom: 24rpx;
-  font-size: $font-size-lg;
-  font-weight: $font-weight-bold;
-  text-align: center;
-  color: $color-text-primary;
-}
-
-.security-detail__row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20rpx;
-  padding: 14rpx 0;
-  border-bottom: 1px solid $color-border-light;
-}
-
-.security-detail__label {
-  flex-shrink: 0;
-  font-size: $font-size-sm;
-  color: $color-text-secondary;
-}
-
-.security-detail__label--block {
-  display: block;
-  margin-top: 20rpx;
-}
-
-.security-detail__value {
-  flex: 1;
-  text-align: right;
-  font-size: $font-size-sm;
-  color: $color-text-primary;
-  word-break: break-all;
-}
-
-.security-detail__reason {
-  display: block;
-  margin-top: 10rpx;
-  font-size: $font-size-sm;
-  color: $color-danger;
-  line-height: 1.5;
-}
-
-.security-detail__ua {
-  margin-top: 10rpx;
-  padding: 16rpx;
-  border-radius: $radius-sm;
-  background: $color-bg-muted;
-  font-size: 20rpx;
-  color: $color-text-secondary;
-  line-height: 1.5;
-  word-break: break-all;
-}
-
-.security-form__label {
-  display: block;
-  margin: 20rpx 0 10rpx;
-  font-size: $font-size-sm;
-  color: $color-text-secondary;
-}
-
-.security-input {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  height: 80rpx;
-  padding: 0 20rpx;
-  border: 1px solid $color-border-light;
-  border-radius: $radius-md;
-  background: $color-bg-card;
-  font-size: $font-size-sm;
-  color: $color-text-primary;
-  box-sizing: border-box;
-}
-
-.security-input--picker {
-  cursor: pointer;
-}
-
-.security-input__arrow {
-  color: $color-text-placeholder;
-  font-size: 28rpx;
-}
-
-.security-modal__actions {
-  display: flex;
-  gap: 16rpx;
-  margin-top: 28rpx;
-}
-
-.security-action-btn {
-  flex: 1;
-  height: 76rpx;
-  line-height: 76rpx;
-  border-radius: $radius-md;
-  background: $color-bg-muted;
-  color: $color-text-regular;
-  font-size: $font-size-sm;
-}
-
-.security-action-btn::after {
-  border: none;
-}
-
-.security-action-btn--danger {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
-  color: #fff;
 }
 </style>

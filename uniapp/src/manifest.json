@@ -2,8 +2,8 @@
     "name" : "Admin Platform",
     "appid" : "",
     "description" : "",
-    "versionName" : "1.2.2",
-    "versionCode" : "122",
+    "versionName" : "1.41",
+    "versionCode" : "141",
     "transformPx" : false,
     /* 5+App特有相关 */
     "app-plus" : {

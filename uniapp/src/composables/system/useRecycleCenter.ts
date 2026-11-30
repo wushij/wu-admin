@@ -5,6 +5,7 @@ import { RECYCLE_MODULES } from '@/constants/recycle-modules'
 import { usePageList } from '@/composables/base/usePageList'
 import { usePermission } from '@/composables/base/usePermission'
 import { showConfirm } from '@/utils/app-dialog'
+import { showSnackbar } from '@/utils/app-snackbar'
 import { formatDateTime } from '@/utils/display/format'
 import { setRecycleDetailPayload } from '@/utils/recycle-detail-cache'
 import { formatRecycleFieldValue } from '@/utils/display/recycle-field'
@@ -193,7 +194,7 @@ export function useRecycleCenter() {
     })
     if (!confirmed) return
     await mod.restore(id)
-    uni.showToast({ title: '已恢复', icon: 'success' })
+    showSnackbar({ message: `已恢复该${mod.label}`, tone: 'success' })
     await Promise.all([loadSummary(), refresh()])
   }
 

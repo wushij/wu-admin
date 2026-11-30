@@ -67,11 +67,20 @@ $page-tab-bar-height: 140rpx;
   background: $color-bg-card;
   border: 1px solid $color-border-light;
   box-shadow: $shadow-elevated;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform $duration-fast $ease-out, box-shadow $duration-fast $ease-out, opacity $duration-fast ease;
 }
 
+/* #ifdef H5 */
+@media (hover: hover) and (pointer: fine) {
+  .list-card:hover {
+    transform: translateY(-4rpx);
+    box-shadow: $shadow-hover-lift;
+  }
+}
+/* #endif */
+
 .list-card:active {
-  transform: scale(0.995);
+  transform: scale(0.985);
 }
 
 .list-card__top {
@@ -220,27 +229,38 @@ $page-tab-bar-height: 140rpx;
   height: 88rpx;
   line-height: 88rpx;
   margin: 0;
-  border-radius: $radius-md;
-  background: $color-primary;
+  border-radius: $radius-full;
+  background: linear-gradient(135deg, $color-primary 0%, #6366f1 100%);
   color: $color-text-inverse;
   font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  box-shadow: $shadow-primary-btn;
+  transition: transform $duration-fast $ease-out, opacity $duration-fast ease, box-shadow $duration-fast $ease-out;
+
+  &:active {
+    transform: scale(0.98);
+    opacity: 0.92;
+  }
 
   &--ghost {
     background: $color-bg-card;
     color: $color-text-primary;
     border: 1px solid $color-border;
+    box-shadow: none;
   }
 
   &--primary-outline {
     background: $color-bg-card;
     color: $color-primary;
     border: 1px solid rgba(99, 102, 241, 0.45);
+    box-shadow: none;
   }
 
   &--danger {
     background: $color-bg-card;
     color: $color-danger;
-    border: 1px solid rgba(245, 108, 108, 0.45);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    box-shadow: none;
   }
 }
 
@@ -253,10 +273,17 @@ $page-tab-bar-height: 140rpx;
   padding: 0 28rpx;
   margin: 0;
   font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
   line-height: 1;
-  border-radius: $radius-md;
+  border-radius: $radius-full;
   background: $color-bg-card;
   border: 1px solid $color-border;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, opacity $duration-fast ease;
+
+  &:active {
+    transform: scale(0.96);
+    opacity: 0.88;
+  }
 
   &::after {
     border: none;
@@ -269,12 +296,12 @@ $page-tab-bar-height: 140rpx;
 
   &--danger {
     color: $color-danger;
-    border-color: rgba(245, 108, 108, 0.45);
+    border-color: rgba(239, 68, 68, 0.45);
   }
 
   &--warning {
     color: $color-warning;
-    border-color: rgba(230, 162, 60, 0.45);
+    border-color: rgba(245, 158, 11, 0.45);
   }
 }
 

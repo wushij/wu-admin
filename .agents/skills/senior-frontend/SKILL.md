@@ -810,15 +810,16 @@ DOM 结构（标签层级、class 名、data-*、aria）
    - `will-change` 仅用于明确存在高频交互的特定元素，禁止全局挂载。
 3. **强制尊重系统无障碍设置与设备能力**：
    - 全局或组件级必须适配 `@media (prefers-reduced-motion: reduce)`：关闭装饰性循环动画、视差、错峰位移与持续滚动，改为直接切换或瞬间淡入。
-   - 指针悬停类特效（如 `Spotlight`）仅在 `@media (hover: hover) and (pointer: fine)` 下启用，触屏端自动跳过。
+   - 指针悬停类特效（如 `Spotlight`、`Interactive Dot Grid`）仅在 `@media (hover: hover) and (pointer: fine)` 下启用，触屏端自动跳过。
    - 任何使用 `requestAnimationFrame`、`IntersectionObserver`、定时器的动效，**必须在组件卸载时清理注销**，防止内存泄漏。
 
-### 二、常见 UI 动效工程实现指南
+### 二、13 种常见 UI 动效工程实现指南
 
 | 标准名称 | 推荐实现机制 | 关键工程约束与避坑点 |
 |------|------|------|
 | **Ease Out（缓动效果）** | CSS `cubic-bezier(0.16, 1, 0.3, 1)` 或框架等价曲线 | 进场减速柔和；离场/收起可将时长缩短 20%~30% |
 | **Spotlight（鼠标聚光灯）** | `pointermove` 更新局部 CSS 变量 `--x`/`--y`，驱动 `radial-gradient` 遮罩/背景层 | 仅更新 CSS 变量，不触发 DOM 重排；禁止挂在大型滚动列表每一项上 |
+| **Interactive Dot Grid（指针响应点阵背景）** | `<canvas>` 绘制网格圆点，在 `rAF` 中按指针距离做阻尼插值放大、着色与微推开 | **仅限首屏挂载**；配合 `IntersectionObserver` 滚出视口即暂停循环；触屏端与 `reduced-motion` 下保持静态点阵，卸载时清理监听与 `rAF` |
 | **Border Beam（边缘流光）** | 伪元素 + `conic-gradient` 旋转或 `offset-path` 沿边框路径移动 | 严禁同屏大面积卡片同时运行，避免 GPU 合成与重绘过载 |
 | **Scroll Reveal（滚动显示）** | `IntersectionObserver` 监听进入视口后切换入场类（`opacity` + `translateY`） | **禁止**监听高频率 `scroll` 手算位置；触发一次后即 `unobserve` |
 | **Stagger Animation（错峰动画）** | 通过 CSS 变量 `--stagger-index` 计算 `transition-delay` / `animation-delay` | 设置最大延迟封顶（如前 6~8 项递增），防止长列表末尾久等 |
@@ -845,6 +846,19 @@ DOM 结构（标签层级、class 名、data-*、aria）
   }
 }
 ```
+
+## 17. 新项目默认技术栈基线（Vue 栈）
+
+**仅新建前端项目且用户未另行指定时使用；已有项目严格以现有 `package.json` 为准，禁止擅自跨版本升级。**
+
+| 依赖 / 运行时 | 推荐版本基线 | 版本耦合与配置约束 |
+| --- | --- | --- |
+| **Node.js** | `>= 20`（推荐 22 LTS） | `Vite 8` 最低要求 |
+| **Vue** | `^3.5.45` | 配合 `Pinia 4`（要求 `vue >= 3.5.11`） |
+| **Vite** | `^8.3.8` | 底层 Rolldown 打包，沿用标准 `@vitejs/plugin-vue` |
+| **Pinia** | `^4.1.0` | 需注意 `@vue/devtools-api` 对等依赖 |
+| **TypeScript** | `~6.0.3` | 锁定 `6.0.x` 兼容 `vue-tsc`（勿升 7.x）；`tsconfig.json` 须设 `"moduleResolution": "bundler"` 与 `"types": ["vite/client"]` |
+| **Element Plus** | `^2.14.8` | 配套 `@element-plus/icons-vue` |
 
 </Core_Rules>
 
@@ -1014,131 +1028,18 @@ DOM 结构（标签层级、class 名、data-*、aria）
 </READY_Definition>
 
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- 与 ui-design 协作                                                            -->
+<!-- 四方协作与适用边界                                                            -->
 <!-- ═══════════════════════════════════════════════════════════════════════════ -->
 
-<Collaboration_With_UI_Design>
+<Collaboration_And_Boundaries>
 
-**senior-frontend 与 ui-design 的职责边界：**
+**四个生产级 Skill 全链路互通：**
+- `ui-design`（视觉与交互决策） → `senior-frontend`（前端工程实现） ↔ `backend-development`（API 契约与后端业务） ↔ `mysql-design`（表结构与 SQL 优化）
 
-```
-ui-design        = What should it look like?（应该如何呈现）
-senior-frontend  = How should we build it correctly?（如何正确构建）
-```
+**协作与边界规则：**
+- **与 `ui-design` / `frontend-design` 分工**：无设计稿新页或视觉升级先经 `ui-design` 定稿再由本 Skill 实现；已有成熟设计稿或纯前端技术问题（Layout / Responsive / CSS Bug）由本 Skill 直接落实；**禁止在已有设计输入时擅自更改视觉方向、品牌色、信息架构或页面风格**，也不硬编码特定业务风格。
+- **与 `backend-development` / `mysql-design` 联动**：前端不承载业务安全边界也不擅自改动后端 API 契约；需要新增或调整接口字段、鉴权、状态流转时，联动 `backend-development` 对齐 DTO/VO 协议（涉及表结构与索引再交由 `mysql-design`）。
+- **设计输入优先级**：`用户设计稿（Figma / 截图） > ui-design 输出（DESIGN READY） > 项目现有 Design System / Tokens / Components > UI Library 默认规范`。
+- **覆盖范围与工具无关性**：本 Skill 专责布局工程、响应式、CSS 质量、组件拆分、交互状态、动效工程、图标落地与视觉验收；核心规范跨 Cursor / Claude Code / Codex 等工具通用。
 
-**路由规则（按任务类型选择入口）：**
-
-```
-无设计稿的新页面        → ui-design 定义后可 DESIGN READY → 本 Skill 实现
-已有成熟设计稿          → 本 Skill 忠实实现，ui-design 不介入
-现有页面视觉升级        → ui-design Review / Redesign → 本 Skill 实现
-纯技术问题（Layout / Responsive / CSS Bug） → 本 Skill 直接修复
-```
-
-**设计输入优先级：**
-
-senior-frontend 优先消费以下设计输入（按优先级）：
-1. 用户提供的设计稿（Design / Screenshot / Figma）
-2. ui-design 输出（DESIGN READY）
-3. 项目现有 Design System
-4. UI Library 默认规范
-
-**禁止擅自：**
-- 重新定义视觉方向
-- 改变品牌色
-- 重新设计整体视觉语言
-- 改变信息架构
-- 重新设计页面风格
-
-除非用户明确要求或无任何设计输入。
-
-</Collaboration_With_UI_Design>
-
-<!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- 与项目设计体系的关系                                                          -->
-<!-- ═══════════════════════════════════════════════════════════════════════════ -->
-
-<Integration_With_Project_Design_System>
-
-**senior-frontend 是："高级前端工程方法论"**
-
-**senior-frontend 不是："特定项目的视觉设计"**
-
-因此**禁止将特定业务风格硬编码到 Skill 中。**
-
-**禁止示例内容：**
-```
-电商必须是红色
-体育网站必须是深色
-管理后台必须使用特定 Layout
-Card 必须有特定圆角
-```
-
-**项目实际视觉规范应来自：**
-- 当前项目 Design System
-- 当前业务需求
-- 当前设计稿 / 截图
-
-**关系应该是：**
-
-```
-Senior Frontend Skill = 如何构建（How to build）
-项目 Design System = 应该如何呈现（How it should look）
-任务 Prompt = 构建什么（What to build）
-```
-
-**在实际项目中工作时：**
-1. 阅读项目现有 Design Tokens
-2. 阅读项目现有 Components
-3. 阅读项目现有 Layout 模式
-4. 遵循项目约定
-5. 按照本 Skill 的工程标准实施
-
-</Integration_With_Project_Design_System>
-
-<Integration_With_External_Design_Skill>
-
-如果环境中存在 `frontend-design` 一类外部设计插件：
-
-**关系：**
-
-```
-frontend-design（可选）→ 视觉方向、调色板、Typography 特征
-         ↓
-senior-frontend（必需）→ 工程实现、质量、验证
-         ↓
-    生产级 UI
-```
-
-**frontend-design 提供：** 美学方向、品牌独特性、设计决策
-
-**senior-frontend 提供：** Layout 工程、响应式实现、CSS 质量、验证工作流
-
-**它们是互补的，而非冗余的。** 该插件不存在时，视觉方向由 `ui-design` 提供；本 Skill 始终只负责工程实现。
-
-</Integration_With_External_Design_Skill>
-
-<!-- ═══════════════════════════════════════════════════════════════════════════ -->
-<!-- 最终注释                                                                     -->
-<!-- ═══════════════════════════════════════════════════════════════════════════ -->
-
-<Final_Notes>
-
-## 适用边界
-
-**本 Skill 覆盖：** 布局工程、响应式实现、CSS 质量、组件拆分、交互状态、动效工程实现（性能与无障碍降级）、图标体系落地、视觉验收。
-
-**本 Skill 不覆盖：** 视觉方向与设计系统定义（使用 `ui-design`）、后端业务实现（使用 `backend-development`）、数据库设计（使用 `mysql-design`）。
-
-**禁止：** 擅自重新定义视觉方向、更换品牌色、改动信息架构或页面风格——除非用户明确要求，或任务本身没有任何设计输入。
-
-## 兼容性
-
-核心方法论保持工具无关，不依赖特定 IDE 或 Agent 实现：
-- Cursor
-- Claude Code
-- Codex
-
-不在内容中写入仅某一种工具才能理解的语法或环境假设。
-
-</Final_Notes>
+</Collaboration_And_Boundaries>

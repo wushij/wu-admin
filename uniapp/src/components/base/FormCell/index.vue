@@ -1,52 +1,65 @@
 <template>
   <view
-    class="form-cell"
+    class="form-cell-wrap"
     :class="{
-      'form-cell--last': last,
-      'form-cell--clickable': clickable,
-      'form-cell--wide': wide,
-      'form-cell--boxed': boxed,
-      'form-cell--switch': switchCell,
+      'form-cell-wrap--last': last,
+      'form-cell-wrap--error': !!error,
     }"
-    @tap.stop="onTap"
   >
-    <view class="form-cell__label-wrap">
-      <text class="form-cell__label">{{ label }}</text>
-      <text v-if="hint" class="form-cell__hint">{{ hint }}</text>
-    </view>
-    <view class="form-cell__body">
-      <slot>
-        <view
-          v-if="editable"
-          class="form-cell__input-wrap"
-          :class="{
-            'form-cell__input-wrap--password': password,
-            'form-cell__input-wrap--boxed': password && boxed,
-          }"
-        >
-          <input
-            :value="modelValue"
-            class="form-cell__input"
-            :class="{ 'form-cell__input--masked': useMask }"
-            :type="resolvedInputType"
-            :password="useNativePassword"
-            :maxlength="maxlength"
-            :placeholder="placeholder"
-            :disabled="disabled"
-            autocomplete="new-password"
-            @input="onInput"
-          />
+    <view
+      class="form-cell"
+      :class="{
+        'form-cell--last': last,
+        'form-cell--clickable': clickable,
+        'form-cell--wide': wide,
+        'form-cell--boxed': boxed,
+        'form-cell--switch': switchCell,
+        'form-cell--error': !!error,
+      }"
+      @tap.stop="onTap"
+    >
+      <view class="form-cell__label-wrap">
+        <text class="form-cell__label">{{ label }}</text>
+        <text v-if="hint" class="form-cell__hint">{{ hint }}</text>
+      </view>
+      <view class="form-cell__body">
+        <slot>
           <view
-            v-if="password && !disabled"
-            class="form-cell__input-toggle"
-            @tap.stop="togglePasswordVisible"
+            v-if="editable"
+            class="form-cell__input-wrap"
+            :class="{
+              'form-cell__input-wrap--password': password,
+              'form-cell__input-wrap--boxed': password && boxed,
+            }"
           >
-            <PasswordEyeIcon :slashed="passwordVisible" />
+            <input
+              :value="modelValue"
+              class="form-cell__input"
+              :class="{ 'form-cell__input--masked': useMask }"
+              :type="resolvedInputType"
+              :password="useNativePassword"
+              :maxlength="maxlength"
+              :placeholder="placeholder"
+              :disabled="disabled"
+              :aria-invalid="error ? 'true' : undefined"
+              autocomplete="new-password"
+              @input="onInput"
+            />
+            <view
+              v-if="password && !disabled"
+              class="form-cell__input-toggle"
+              @tap.stop="togglePasswordVisible"
+            >
+              <PasswordEyeIcon :slashed="passwordVisible" />
+            </view>
           </view>
-        </view>
-        <text v-else class="form-cell__value" :class="{ 'form-cell__value--muted': muted }">{{ displayValue }}</text>
-      </slot>
-      <IconFont v-if="arrow" name="arrow" :size="28" color="#c0c4cc" />
+          <text v-else class="form-cell__value" :class="{ 'form-cell__value--muted': muted }">{{ displayValue }}</text>
+        </slot>
+        <IconFont v-if="arrow" name="arrow" :size="28" color="#c0c4cc" />
+      </view>
+    </view>
+    <view v-if="error" class="form-cell__error-row">
+      <AppInlineAlert :text="error" tone="error" compact />
     </view>
   </view>
 </template>
@@ -55,6 +68,7 @@
 import { ref, computed } from 'vue'
 import IconFont from '@/components/base/IconFont/index.vue'
 import PasswordEyeIcon from '@/components/base/PasswordEyeIcon/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 
 const isH5 = import.meta.env.UNI_PLATFORM === 'h5'
 
@@ -75,6 +89,7 @@ const props = withDefaults(
     disabled?: boolean
     wide?: boolean
     hint?: string
+    error?: string
     boxed?: boolean
     switchCell?: boolean
   }>(),
@@ -133,13 +148,30 @@ function onTap() {
 
 <style lang="scss" scoped>
 
+.form-cell-wrap {
+  border-bottom: 1px solid $color-border-light;
+
+  &--last {
+    border-bottom: none;
+  }
+}
+
 .form-cell {
   display: flex;
   align-items: flex-start;
   gap: 24rpx;
   min-height: 104rpx;
   padding: 20rpx 32rpx;
-  border-bottom: 1px solid $color-border-light;
+}
+
+.form-cell__error-row {
+  padding: 0 32rpx 20rpx;
+}
+
+.form-cell--error .form-cell__input-wrap:not(.form-cell__input-wrap--password) .form-cell__input,
+.form-cell--error .form-cell__input-wrap--boxed {
+  border-color: rgba(239, 68, 68, 0.55) !important;
+  box-shadow: 0 0 0 3rpx rgba(239, 68, 68, 0.12);
 }
 
 .form-cell--wide .form-cell__label-wrap {

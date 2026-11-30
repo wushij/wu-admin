@@ -43,9 +43,14 @@
             <input
               v-model="form.nickname"
               class="profile-field__input"
+              :class="{ 'is-error': !!fieldErrors.nickname }"
+              :aria-invalid="fieldErrors.nickname ? 'true' : undefined"
               placeholder="请输入昵称"
               :maxlength="30"
             />
+            <view v-if="fieldErrors.nickname" class="profile-field__error">
+              <AppInlineAlert :text="fieldErrors.nickname" tone="error" compact />
+            </view>
           </view>
 
           <view class="profile-field">
@@ -108,6 +113,7 @@ import IconFont from '@/components/base/IconFont/index.vue'
 import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
 import ListLoading from '@/components/base/ListLoading/index.vue'
 import PageFooter from '@/components/base/PageFooter/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 import { useProfileForm } from '@/composables/profile/useProfileForm'
 import { appendNavFromParam } from '@/utils/nav/nav-from'
 
@@ -120,6 +126,7 @@ const {
   smsEnabled,
   avatarUrl,
   form,
+  fieldErrors,
   hasBoundMobile,
   maskMobile,
   hasBoundEmail,
@@ -321,13 +328,23 @@ watch(avatarUrl, () => {
 .profile-field__input {
   width: 100%;
   min-height: 80rpx;
-  padding: 0 24rpx;
+  padding: 0 28rpx;
   border: 1px solid $color-border-light;
-  border-radius: $radius-md;
+  border-radius: $radius-full;
   background: linear-gradient(135deg, rgba(79, 70, 229, 0.03) 0%, $color-bg-muted 100%);
   font-size: $font-size-md;
   color: $color-text-primary;
   box-sizing: border-box;
+  transition: border-color $duration-fast ease, box-shadow $duration-fast ease;
+
+  &.is-error {
+    border-color: rgba(239, 68, 68, 0.65);
+    box-shadow: 0 0 0 3rpx rgba(239, 68, 68, 0.12);
+  }
+}
+
+.profile-field__error {
+  margin-top: 12rpx;
 }
 
 .profile-field__input::placeholder {

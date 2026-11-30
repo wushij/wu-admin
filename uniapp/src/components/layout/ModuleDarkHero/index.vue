@@ -17,7 +17,7 @@
       <view v-if="showAside" class="module-dark-hero__aside">
         <slot name="aside">
           <view v-if="count != null" class="module-dark-hero__stat">
-            <text class="module-dark-hero__stat-num">{{ count }}</text>
+            <CountUpText class="module-dark-hero__stat-num" :value="count" />
             <text v-if="countLabel" class="module-dark-hero__stat-label">{{ countLabel }}</text>
           </view>
         </slot>
@@ -29,6 +29,7 @@
 <script setup lang="ts">
 import { computed, useSlots } from 'vue'
 import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
+import CountUpText from '@/components/base/CountUpText/index.vue'
 import { moduleHeroGlow } from '@/constants/module-dark-hero'
 import type { IconName } from '@/constants/iconfont'
 

@@ -383,7 +383,7 @@ onShow(() => {
   color: rgba(203, 213, 225, 0.75);
   font-size: 27rpx;
   font-weight: 500;
-  transition: all 0.22s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, color $duration-fast ease, border-color $duration-fast ease;
 }
 
 .login-mode-switch__icon {

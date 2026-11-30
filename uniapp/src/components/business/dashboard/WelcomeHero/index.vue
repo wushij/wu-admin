@@ -25,7 +25,7 @@
 
       <view v-if="stats.length" class="welcome__stats">
         <view v-for="item in stats" :key="item.label" class="welcome__stat">
-          <text class="welcome__stat-value">{{ item.value }}</text>
+          <CountUpText class="welcome__stat-value" :value="item.value" />
           <text class="welcome__stat-label">{{ item.label }}</text>
         </view>
       </view>
@@ -35,6 +35,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import CountUpText from '@/components/base/CountUpText/index.vue'
 import { useDashboardClock } from '@/composables/dashboard/useDashboardClock'
 
 export interface HeroStatItem {

@@ -39,7 +39,7 @@
           </view>
         </view>
         <view v-else-if="isFile && fileInfo" class="chat-bubble__file">
-          <text class="chat-bubble__file-icon">📎</text>
+          <IconFont class="chat-bubble__file-icon" name="notes-o" :size="32" color="#4f46e5" />
           <text class="chat-bubble__file-name">{{ fileInfo.name }}</text>
         </view>
         <text v-else class="chat-bubble__text">{{ text }}</text>
@@ -51,6 +51,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ChatAvatar from '@/components/business/chat/ChatAvatar/index.vue'
+import IconFont from '@/components/base/IconFont/index.vue'
+import { openLightbox } from '@/utils/app-lightbox'
 import { CHAT_MSG_TYPE } from '@/constants/chat'
 import { fileDisplayUrl } from '@/api/system/file/index'
 import {
@@ -117,7 +119,7 @@ function onImageLoad(e: { detail?: { width?: string | number; height?: string | 
 function onBubbleClick() {
   if (isPending.value) return
   if (isImage.value && mediaUrl.value) {
-    uni.previewImage({ urls: [mediaUrl.value] })
+    openLightbox({ urls: [mediaUrl.value], current: mediaUrl.value })
     return
   }
   if (isFile.value && fileInfo.value?.url) {
@@ -224,7 +226,7 @@ function onBubbleClick() {
   padding: 0;
   background: transparent !important;
   box-shadow: none;
-  border-radius: 0;
+  border-radius: $radius-sm;
 }
 
 .chat-bubble--other {

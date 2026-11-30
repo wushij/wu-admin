@@ -78,25 +78,34 @@
   <view
     v-if="confirmState.visible"
     class="aiwu-confirm-mask"
-    @click="confirmState.visible = false"
+    @click="onConfirmMaskClick"
     @touchmove.stop.prevent
   >
-    <view class="aiwu-confirm-card" @click.stop>
-      <view class="aiwu-confirm-icon">
-        <text class="warn-icon">!</text>
+    <view class="aiwu-confirm-card" role="alertdialog" aria-modal="true" @click.stop>
+      <view class="aiwu-confirm-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="aiwu-confirm-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
       </view>
       <view class="aiwu-confirm-title">{{ confirmState.title }}</view>
       <view class="aiwu-confirm-desc">{{ confirmState.content }}</view>
       <view class="aiwu-confirm-actions">
-        <button class="aiwu-confirm-btn aiwu-confirm-btn--cancel" @click="confirmState.visible = false">
+        <button
+          class="aiwu-confirm-btn aiwu-confirm-btn--cancel"
+          :disabled="confirmLoading"
+          @click="confirmState.visible = false"
+        >
           取消
         </button>
         <button
           class="aiwu-confirm-btn"
           :class="confirmState.isDanger ? 'aiwu-confirm-btn--danger' : 'aiwu-confirm-btn--primary'"
+          :disabled="confirmLoading"
           @click="onConfirmAction"
         >
-          {{ confirmState.confirmText }}
+          {{ confirmLoading ? '处理中…' : confirmState.confirmText }}
         </button>
       </view>
     </view>
@@ -258,6 +267,8 @@ const confirmState = ref<{
   onConfirm: () => {},
 })
 
+const confirmLoading = ref(false)
+
 function openConfirm(options: {
   title: string
   content: string
@@ -265,6 +276,7 @@ function openConfirm(options: {
   isDanger?: boolean
   onConfirm: () => Promise<void> | void
 }) {
+  confirmLoading.value = false
   confirmState.value = {
     visible: true,
     title: options.title,
@@ -275,11 +287,22 @@ function openConfirm(options: {
   }
 }
 
-async function onConfirmAction() {
-  const cb = confirmState.value.onConfirm
+function onConfirmMaskClick() {
+  if (confirmLoading.value || confirmState.value.isDanger) return
   confirmState.value.visible = false
-  if (cb) {
-    await cb()
+}
+
+async function onConfirmAction() {
+  if (confirmLoading.value) return
+  const cb = confirmState.value.onConfirm
+  confirmLoading.value = true
+  try {
+    if (cb) {
+      await cb()
+    }
+  } finally {
+    confirmLoading.value = false
+    confirmState.value.visible = false
   }
 }
 

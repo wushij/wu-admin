@@ -13,8 +13,10 @@
         <text class="section-head">核心指标</text>
         <view class="stats-grid">
           <DataCard
-            v-for="card in visibleCards"
+            v-for="(card, index) in visibleCards"
             :key="card.key"
+            class="stats-grid__card"
+            :style="{ '--stagger-delay': `${Math.min(index, 5) * 40}ms` }"
             :title="card.title"
             :value="statValue(stats, card.valueKey)"
             :icon="card.icon"
@@ -181,6 +183,22 @@ onPullDownRefresh(async () => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16rpx;
+}
+
+.stats-grid__card {
+  animation: card-stagger-in $duration-normal $ease-out both;
+  animation-delay: var(--stagger-delay, 0ms);
+}
+
+@keyframes card-stagger-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14rpx, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .empty-hint {

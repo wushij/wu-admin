@@ -88,7 +88,10 @@
 
         <view class="aimodel-card__foot">
           <view v-if="item.isDefault === 1" class="default-badge">
-            <text>★ 默认</text>
+            <svg viewBox="0 0 24 24" class="default-badge__star" fill="currentColor" aria-hidden="true">
+              <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+            </svg>
+            <text>默认</text>
           </view>
           <view class="action-btn" @click.stop="handleTest(item)">
             <text>测试</text>
@@ -428,11 +431,21 @@ onPullDownRefresh(async () => {
 }
 
 .default-badge {
-  padding: 2rpx 12rpx;
-  border-radius: 20rpx;
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx 16rpx;
+  border-radius: $radius-full;
   background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-  box-shadow: 0 2rpx 6rpx rgba(245, 158, 11, 0.3);
+  box-shadow: 0 2rpx 8rpx rgba(245, 158, 11, 0.3);
+  color: #ffffff;
   flex-shrink: 0;
+
+  .default-badge__star {
+    width: 22rpx;
+    height: 22rpx;
+    flex-shrink: 0;
+  }
 
   text {
     font-size: 20rpx;
@@ -453,8 +466,8 @@ onPullDownRefresh(async () => {
 }
 
 .status-tag {
-  padding: 4rpx 14rpx;
-  border-radius: 20rpx;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-full;
   font-size: 22rpx;
   font-weight: 600;
   flex-shrink: 0;
@@ -508,8 +521,8 @@ onPullDownRefresh(async () => {
 
 .key-pill {
   display: inline-block;
-  padding: 2rpx 12rpx;
-  border-radius: 8rpx;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-full;
   font-size: 22rpx;
   font-family: monospace;
   background: #e2e8f0;
@@ -525,8 +538,8 @@ onPullDownRefresh(async () => {
 .test-badge {
   display: inline-flex;
   align-items: center;
-  padding: 4rpx 12rpx;
-  border-radius: 8rpx;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-full;
   font-size: 22rpx;
   font-weight: 500;
   margin-top: 4rpx;
@@ -558,10 +571,16 @@ onPullDownRefresh(async () => {
   }
 
   .action-btn {
-    padding: 10rpx 20rpx;
-    border-radius: 12rpx;
+    padding: 10rpx 22rpx;
+    border-radius: $radius-full;
     background: #f1f5f9;
     color: #475569;
+    transition: transform $duration-fast $ease-out, opacity $duration-fast ease;
+
+    &:active {
+      transform: scale(0.95);
+      opacity: 0.88;
+    }
     text {
       font-size: 23rpx;
       font-weight: 500;

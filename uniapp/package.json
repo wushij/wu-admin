@@ -1,6 +1,6 @@
 {
   "name": "uniapp",
-  "version": "1.3.0",
+  "version": "1.4.1",
   "license": "Apache-2.0",
   "scripts": {
     "dev:custom": "uni -p",

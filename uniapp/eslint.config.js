@@ -44,15 +44,4 @@ export default tseslint.config(
       'vue/no-v-html': 'off',
     },
   },
-  {
-    // TODO(拆分债务)：security 页当前 1016 行，超出 1000 行硬线。
-    // 此处冻结现有体量以阻止继续增长，拆分完成后删除本段豁免。
-    files: ['src/pages-sub/system/security/index.vue'],
-    rules: {
-      'max-lines': [
-        'error',
-        { max: 1050, skipBlankLines: true, skipComments: true },
-      ],
-    },
-  },
 )

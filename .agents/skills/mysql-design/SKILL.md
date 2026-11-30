@@ -434,10 +434,13 @@ INDEX idx_status_create_time (status, create_time)
 **不能使用：**
 - `WHERE create_time > xxx`（跳过了最左列）
 
-**字段顺序：**
-1. 等值查询字段在前
-2. 范围查询字段在后
-3. 区分度高的字段在前
+**字段顺序（核心口诀：等值在前、排序紧随、范围在后、高区分度优先）：**
+1. **等值查询字段在前**：`WHERE a = ? AND b = ?` 中的等值过滤列放最左侧（其中区分度高的字段优先放前面）。
+2. **排序/分组字段紧随等值列之后（排序末尾）**：若存在 `ORDER BY c` 或 `GROUP BY c`，将 `c` 放在所有等值列之后，如 `INDEX idx_a_b_c (a, b, c)`，直接利用索引天然有序性消除 `Using filesort` / `Using temporary`。
+3. **范围查询字段放最后**：`>`、`<`、`BETWEEN`、`LIKE 'abc%'` 等范围条件列放在索引末尾（因为 B+ 树中一旦某列使用范围查询，其右侧后续列无法再用于索引等值定位或索引排序）。
+4. **范围与排序共存时的取舍**：当同一查询既有范围条件 `b > ?` 又有排序分页 `ORDER BY c DESC LIMIT N` 时，索引 `(a, b, c)` 中的 `c` 无法用于排序。需按数据分布权衡：
+   - 高频分页取 Top-N 且范围条件过滤性一般：优先建 `(a, c, b)`，先用索引排好序取前 N 条，再通过索引下推（ICP）过滤 `b`；
+   - 范围条件极度精准（过滤后仅剩极少行）：优先建 `(a, b)`，在内存中快速完成少量行的排序。
 
 ### 索引覆盖
 
@@ -447,36 +450,49 @@ INDEX idx_status_create_time (status, create_time)
 -- 查询只需要 user_id 和 status
 INDEX idx_user_id_status (user_id, status)
 
-SELECT user_id, status FROM xxx WHERE user_id = 1;  -- 索引覆盖
+SELECT user_id, status FROM xxx WHERE user_id = 1;  -- 索引覆盖（Extra: Using index）
 ```
 
-### 索引注意事项
+### 索引注意事项与失效黑名单
 
-**避免：**
-- 过多索引（影响写入性能）
-- 区分度低的字段单独索引（如性别）
-- VARCHAR 字段过长索引
-- 函数作用于索引字段（如 `WHERE DATE(create_time) = xxx`）
+**建索引避免：**
+- 单表过多索引（一般建议不超过 5~6 个，过多影响写入性能与优化器选错索引）
+- 区分度极低的字段单独建索引（如性别、删除标志单列；应作为复合索引的一部分）
+- VARCHAR 长字段不加长度直接建全列索引（长文本应使用前缀索引 `INDEX idx_col (col(20))`）
+
+**必须自查的索引失效场景（严禁出现）：**
+- **对索引列做函数或四则运算**：如 `WHERE DATE(create_time) = '2024-01-01'`（应改写为范围 `create_time >= '2024-01-01 00:00:00' AND create_time < '2024-01-02 00:00:00'`）、`WHERE amount + 10 > 100`
+- **隐式类型转换**：如 `phone` 为 `VARCHAR` 却传数字 `WHERE phone = 13800138000`（相当于对列做 `CAST`，导致全表扫描）
+- **隐式字符集/排序规则转换**：两表 `JOIN` 时关联列的字符集（`utf8mb4` vs `utf8`）或 Collation（`utf8mb4_general_ci` vs `utf8mb4_0900_ai_ci`）不一致，导致被驱动表索引失效
+- **左模糊或全模糊**：`LIKE '%xxx'` 或 `LIKE '%xxx%'` 无法使用普通 B+ 树索引前缀定位
+- **OR 条件未全列覆盖索引**：`WHERE indexed_col = 1 OR unindexed_col = 2` 会导致整条查询退化为全表扫描（必要时拆分为 `UNION ALL`）
+- **负向查询**：`!=`、`<>`、`NOT IN`、`NOT LIKE` 往往无法高效使用索引
 
 ## 10. SQL 性能
 
 **职责边界：** N+1、缺少分页、循环单条查询等问题由 `backend-development` 第 17 节负责识别。本节只负责识别之后的 SQL 层修复方式。
 
+### 查询编写红线
+
+- **禁止 `SELECT *`**：必须显式写出所需字段。避免拉取无用 `TEXT`/大字段撑爆网络带宽与 InnoDB Sort Buffer，同时为覆盖索引创造条件。
+- **存在性判断用 `LIMIT 1` 替代 `COUNT(*)`**：判断某条件是否有记录时，必须写 `SELECT 1 FROM xxx WHERE ... LIMIT 1`，禁止 `SELECT COUNT(*) FROM xxx WHERE ...` 全量扫描统计。
+- **小表驱动大表（`IN` vs `EXISTS`）**：子查询结果集小、外表大时用 `IN`；外表小、子查询表极大时用 `EXISTS`（或改写为 `INNER JOIN` 由优化器选择驱动表）。
+
 ### N+1 Query 的 SQL 层修复
 
 ```sql
 -- 反模式：应用层循环单条查询
-SELECT * FROM user WHERE id = ?;   -- 执行 N 次
+SELECT id, name, avatar FROM user WHERE id = ?;   -- 执行 N 次
 
 -- 修复 1：改为 JOIN，一次取回
-SELECT o.*, u.name, u.avatar
+SELECT o.id, o.order_no, u.name, u.avatar
 FROM `order` o
 JOIN user u ON u.id = o.user_id
 WHERE o.status = 1;
 
 -- 修复 2：改为 IN 批量查询，两次固定查询
-SELECT * FROM `order` WHERE status = 1;
-SELECT * FROM user WHERE id IN (?, ?, ...);
+SELECT id, order_no, user_id FROM `order` WHERE status = 1;
+SELECT id, name, avatar FROM user WHERE id IN (?, ?, ...);
 ```
 
 选择依据：需要跨表过滤或排序时用 JOIN；只是补齐关联字段时用 IN 批量，避免 JOIN 放大结果集。
@@ -485,19 +501,33 @@ SELECT * FROM user WHERE id IN (?, ?, ...);
 
 **必须分页：**
 ```sql
-SELECT * FROM user
-WHERE status = 1
+SELECT id, name, create_time FROM user
+WHERE status = 1 AND delete_flag = 0
 ORDER BY create_time DESC
 LIMIT 20 OFFSET 0;
 ```
 
-**大表深度分页优化：**
+**大表深度分页优化（按业务交互二选一）：**
 ```sql
--- 反模式：OFFSET 过大
-SELECT * FROM user ORDER BY id LIMIT 20 OFFSET 100000;  -- 慢
+-- 反模式：OFFSET 过大（扫描并回表丢弃前 100000 行，极慢）
+SELECT id, name, create_time FROM user ORDER BY id LIMIT 20 OFFSET 100000;
 
--- 优化：使用游标
-SELECT * FROM user WHERE id > 上次最大ID ORDER BY id LIMIT 20;
+-- 优化方案 1：游标分页（适用于下拉加载、无跳页场景）
+SELECT id, name, create_time FROM user
+WHERE status = 1 AND id < 上次最小ID
+ORDER BY id DESC LIMIT 20;
+
+-- 优化方案 2：延迟关联 Deferred Join（适用于后台管理表格支持任意跳页场景）
+-- 先在覆盖索引中快速定位主键 ID，再与原表 INNER JOIN 回表取 20 行完整数据
+SELECT u.id, u.name, u.phone, u.create_time
+FROM user u
+INNER JOIN (
+    SELECT id FROM user
+    WHERE status = 1 AND delete_flag = 0
+    ORDER BY create_time DESC
+    LIMIT 20 OFFSET 100000
+) page_ids ON u.id = page_ids.id
+ORDER BY u.create_time DESC;
 ```
 
 ### 批量操作
@@ -516,21 +546,24 @@ UPDATE user SET status = 1 WHERE id IN (1, 2, 3, ...前100个);
 ```
 
 **避免：**
-- 一次批量操作过多数据（建议 <1000 条）
-- 长事务中批量操作
+- 一次批量操作过多数据（建议单批 500~1000 条）
+- 长事务中大批量操作（导致行锁持有过久与主从延迟）
 
 ### EXPLAIN
 
-**慢查询必须 EXPLAIN：**
+**慢查询与复杂 SQL 必须经过 EXPLAIN 分析：**
 ```sql
-EXPLAIN SELECT * FROM user WHERE status = 1 AND create_time > '2024-01-01';
+EXPLAIN SELECT id, name FROM user WHERE status = 1 AND create_time >= '2024-01-01 00:00:00';
 ```
 
-**关注：**
-- type（ALL = 全表扫描，需要优化）
-- key（使用的索引）
-- rows（扫描行数）
-- Extra（Using filesort / Using temporary 需要优化）
+**关注核心指标与验收红线：**
+- **type（访问类型）**：至少达到 `range` / `ref` / `eq_ref` / `const` 级别；**严禁大表出现 `ALL`（全表扫描）**，警惕 `index`（全索引扫描）。
+- **key（实际命中索引）**：确认不能为 `NULL`，且符合预期的复合索引最左前缀。
+- **key_len（索引使用字节数）**：验证复合索引到底用到了前几列（判断是否因范围条件或类型转换提前截断）。
+- **rows（预估扫描行数）**：若扫描行数远大于返回行数，说明索引过滤性差，需调整复合索引列顺序。
+- **Extra（附加执行信息）**：
+  - 理想状态：`Using index`（覆盖索引）、`Using index condition`（索引下推 ICP）；
+  - 必须优化：`Using filesort`（未能利用索引排序，需检查「等值在前、排序紧随」原则）、`Using temporary`（常见于未命中索引的 `GROUP BY` / `DISTINCT`）。
 
 ## 11. 并发与锁
 

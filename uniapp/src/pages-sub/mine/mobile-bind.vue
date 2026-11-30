@@ -18,9 +18,11 @@
         </view>
       </view>
 
-      <view v-if="!smsEnabled" class="bind-disabled card--elevated">
-        <text class="bind-disabled__text">短信功能未启用，无法绑定或更换手机号，请联系管理员</text>
-      </view>
+      <AppInlineAlert
+        v-if="!smsEnabled"
+        text="短信功能未启用，无法绑定或更换手机号，请联系管理员"
+        tone="warning"
+      />
 
       <view v-else class="bind-form card--elevated">
         <view class="bind-field">
@@ -28,10 +30,15 @@
           <input
             v-model="form.bindMobile"
             class="bind-field__input"
+            :class="{ 'is-error': !!fieldErrors.bindMobile }"
+            :aria-invalid="fieldErrors.bindMobile ? 'true' : undefined"
             type="number"
             :maxlength="11"
             placeholder="请输入手机号"
           />
+          <view v-if="fieldErrors.bindMobile" class="bind-field__error">
+            <AppInlineAlert :text="fieldErrors.bindMobile" tone="error" compact />
+          </view>
         </view>
 
         <view class="bind-field bind-field--last">
@@ -40,6 +47,8 @@
             <input
               v-model="form.bindSmsCode"
               class="bind-field__input bind-field__input--grow"
+              :class="{ 'is-error': !!fieldErrors.bindSmsCode }"
+              :aria-invalid="fieldErrors.bindSmsCode ? 'true' : undefined"
               type="number"
               :maxlength="6"
               placeholder="请输入验证码"
@@ -52,6 +61,9 @@
             >
               {{ bindSmsCountdown > 0 ? `${bindSmsCountdown}s` : '获取验证码' }}
             </button>
+          </view>
+          <view v-if="fieldErrors.bindSmsCode" class="bind-field__error">
+            <AppInlineAlert :text="fieldErrors.bindSmsCode" tone="error" compact />
           </view>
         </view>
       </view>
@@ -72,6 +84,7 @@ import { watch, onMounted } from 'vue'
 import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
 import ListLoading from '@/components/base/ListLoading/index.vue'
 import PageFooter from '@/components/base/PageFooter/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 import SliderCaptcha from '@/components/business/shared/SliderCaptcha/index.vue'
 import { maskBoundMobile, useMobileBindForm } from '@/composables/profile/useMobileBindForm'
 import { useShallowStackBackFallback } from '@/composables/base/useShallowStackBackFallback'
@@ -86,6 +99,7 @@ const {
   smsEnabled,
   currentMobile,
   form,
+  fieldErrors,
   hasBoundMobile,
   pageTitle,
   showSlider,
@@ -192,21 +206,30 @@ onMounted(load)
 .bind-field__input {
   width: 100%;
   min-height: 84rpx;
-  padding: 0 24rpx;
+  padding: 0 28rpx;
   border: 1px solid #e2e8f0;
-  border-radius: 16rpx;
+  border-radius: $radius-full;
   background: #f8fafc;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif !important;
   font-size: 28rpx;
   color: #0f172a;
   box-sizing: border-box;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: border-color $duration-fast $ease-out, background-color $duration-fast ease, box-shadow $duration-fast $ease-out;
 
   &:focus {
-    border-color: #010710;
+    border-color: $color-primary;
     background: #ffffff;
-    box-shadow: 0 0 0 4rpx rgba(1, 7, 16, 0.06);
+    box-shadow: 0 0 0 4rpx rgba(79, 70, 229, 0.12);
   }
+
+  &.is-error {
+    border-color: rgba(239, 68, 68, 0.65);
+    box-shadow: 0 0 0 3rpx rgba(239, 68, 68, 0.12);
+  }
+}
+
+.bind-field__error {
+  margin-top: 12rpx;
 }
 
 .bind-field__sms {
@@ -222,16 +245,22 @@ onMounted(load)
 
 .bind-field__sms-btn {
   flex-shrink: 0;
-  min-width: 168rpx;
-  height: 80rpx;
-  line-height: 80rpx;
+  min-width: 176rpx;
+  height: 84rpx;
+  line-height: 84rpx;
   margin: 0;
-  padding: 0 16rpx;
-  border-radius: $radius-lg;
-  background: #6366f1;
+  padding: 0 28rpx;
+  border-radius: $radius-full;
+  background: $color-primary;
   color: #ffffff;
   font-size: $font-size-sm;
   font-weight: 600;
+  transition: transform $duration-fast $ease-out, opacity $duration-fast ease;
+
+  &:active:not([disabled]) {
+    transform: scale(0.96);
+    opacity: 0.9;
+  }
 
   &::after {
     border: none;

@@ -29,10 +29,15 @@
           <input
             v-model="form.bindEmail"
             class="bind-field__input"
+            :class="{ 'is-error': !!fieldErrors.bindEmail }"
+            :aria-invalid="fieldErrors.bindEmail ? 'true' : undefined"
             type="text"
             :maxlength="64"
             placeholder="请输入新邮箱地址"
           />
+          <view v-if="fieldErrors.bindEmail" class="bind-field__error">
+            <AppInlineAlert :text="fieldErrors.bindEmail" tone="error" compact />
+          </view>
         </view>
 
         <view class="bind-field bind-field--last">
@@ -41,6 +46,8 @@
             <input
               v-model="form.bindEmailCode"
               class="bind-field__input bind-field__input--grow"
+              :class="{ 'is-error': !!fieldErrors.bindEmailCode }"
+              :aria-invalid="fieldErrors.bindEmailCode ? 'true' : undefined"
               type="number"
               :maxlength="6"
               placeholder="请输入 6 位验证码"
@@ -53,6 +60,9 @@
             >
               {{ emailCodeCountdown > 0 ? `${emailCodeCountdown}s` : '获取验证码' }}
             </button>
+          </view>
+          <view v-if="fieldErrors.bindEmailCode" class="bind-field__error">
+            <AppInlineAlert :text="fieldErrors.bindEmailCode" tone="error" compact />
           </view>
         </view>
       </view>
@@ -68,9 +78,9 @@
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
 import ListLoading from '@/components/base/ListLoading/index.vue'
 import PageFooter from '@/components/base/PageFooter/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 import { maskBoundEmail, useEmailBindForm } from '@/composables/profile/useEmailBindForm'
 import { useShallowStackBackFallback } from '@/composables/base/useShallowStackBackFallback'
 
@@ -83,6 +93,7 @@ const {
   emailCodeCountdown,
   currentEmail,
   form,
+  fieldErrors,
   hasBoundEmail,
   load,
   sendEmailBindCodeAction,
@@ -216,21 +227,30 @@ onMounted(load)
 .bind-field__input {
   width: 100%;
   min-height: 84rpx;
-  padding: 0 24rpx;
+  padding: 0 28rpx;
   border: 1px solid #e2e8f0;
-  border-radius: 16rpx;
+  border-radius: $radius-full;
   background: #f8fafc;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif !important;
   font-size: 28rpx;
   color: #0f172a;
   box-sizing: border-box;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: border-color $duration-fast $ease-out, background-color $duration-fast ease, box-shadow $duration-fast $ease-out;
 
   &:focus {
-    border-color: #010710;
+    border-color: $color-primary;
     background: #ffffff;
-    box-shadow: 0 0 0 4rpx rgba(1, 7, 16, 0.06);
+    box-shadow: 0 0 0 4rpx rgba(79, 70, 229, 0.12);
   }
+
+  &.is-error {
+    border-color: rgba(239, 68, 68, 0.65);
+    box-shadow: 0 0 0 3rpx rgba(239, 68, 68, 0.12);
+  }
+}
+
+.bind-field__error {
+  margin-top: 12rpx;
 }
 
 .bind-field__sms {
@@ -250,13 +270,19 @@ onMounted(load)
   height: 84rpx;
   line-height: 84rpx;
   margin: 0;
-  padding: 0 24rpx;
-  border-radius: 16rpx;
-  background: #6366f1;
+  padding: 0 28rpx;
+  border-radius: $radius-full;
+  background: $color-primary;
   color: #ffffff;
   font-size: $font-size-sm;
   font-weight: 600;
   border: none;
+  transition: transform $duration-fast $ease-out, opacity $duration-fast ease;
+
+  &:active:not([disabled]) {
+    transform: scale(0.96);
+    opacity: 0.9;
+  }
 
   &::after {
     border: none;

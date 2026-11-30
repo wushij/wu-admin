@@ -119,6 +119,7 @@ import AiWuThinking from './AiWuThinking.vue'
 import AiWuCitationTray from './AiWuCitationTray.vue'
 import AiWuFileCard from './AiWuFileCard.vue'
 import { renderMarkdown } from '@/utils/display/chat-markdown'
+import { openLightbox } from '@/utils/app-lightbox'
 import type { AiWuMessage } from '@/store/aiWu'
 
 const props = withDefaults(
@@ -166,6 +167,6 @@ function previewImage(url: string) {
   const urls = (props.msg.attachments || [])
     .filter((attachment) => attachment.isImage && attachmentUrl(attachment))
     .map((attachment) => attachmentUrl(attachment))
-  uni.previewImage({ urls: urls.length > 0 ? urls : [url], current: url })
+  openLightbox({ urls: urls.length > 0 ? urls : [url], current: url })
 }
 </script>

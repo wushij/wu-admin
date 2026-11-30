@@ -133,12 +133,14 @@ public class DataScopeServiceImpl implements DataScopeService {
 
     @Override
     public boolean isDeptVisible(Long deptId) {
-        if (deptId == null) {
-            return false;
-        }
         DataScopeContext context = getCurrentScope();
+        // 全部数据权限（超级管理员、data_scope=全部）不区分部门，直接放行；
+        // 否则未归属部门（deptId 为空）的历史用户会被全量权限主体误判为不可见。
         if (context.all()) {
             return true;
+        }
+        if (deptId == null) {
+            return false;
         }
         if (context.selfOnly() && Objects.equals(deptId, context.deptId())) {
             return true;

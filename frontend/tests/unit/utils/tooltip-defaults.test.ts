@@ -5,11 +5,16 @@ import { createApp, defineComponent } from 'vue'
 import { setupGlobalTooltip } from '@/utils/tooltip-defaults'
 
 describe('setupGlobalTooltip 全局悬浮提示隔离与控制', () => {
+  let activeWrapper: ReturnType<typeof mount> | null = null
+
   beforeEach(() => {
     vi.useFakeTimers()
   })
 
   afterEach(() => {
+    activeWrapper?.unmount()
+    activeWrapper = null
+    document.body.innerHTML = ''
     vi.useRealTimers()
   })
 
@@ -49,9 +54,9 @@ describe('setupGlobalTooltip 全局悬浮提示隔离与控制', () => {
       attachTo: document.body,
       global: {
         plugins: [ElementPlus, { install: setupGlobalTooltip }],
-        stubs: { teleport: true },
       },
     })
+    activeWrapper = wrapper
 
     await wrapper.find('.popover-btn').trigger('click')
     vi.advanceTimersByTime(10)
@@ -69,7 +74,6 @@ describe('setupGlobalTooltip 全局悬浮提示隔离与控制', () => {
 
     // 确认组件名与原生对象未受污染
     expect(ElDropdown.name).toBe('ElDropdown')
-    wrapper.unmount()
   })
 
   it('业务模板 <el-tooltip> 默认悬浮 1000ms 才展示，点击或窗口失焦时立即收起且不再延迟弹出', async () => {
@@ -85,9 +89,9 @@ describe('setupGlobalTooltip 全局悬浮提示隔离与控制', () => {
       attachTo: document.body,
       global: {
         plugins: [ElementPlus, { install: setupGlobalTooltip }],
-        stubs: { teleport: true },
       },
     })
+    activeWrapper = wrapper
     const isTooltipVisible = () => {
       const popper = document.querySelector('.el-popper') as HTMLElement | null
       return Boolean(popper && popper.style.display !== 'none')
@@ -117,7 +121,5 @@ describe('setupGlobalTooltip 全局悬浮提示隔离与控制', () => {
     vi.advanceTimersByTime(1200)
     await wrapper.vm.$nextTick()
     expect(isTooltipVisible()).toBe(false)
-
-    wrapper.unmount()
   })
 })

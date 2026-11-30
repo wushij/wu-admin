@@ -67,46 +67,58 @@
         <template v-if="mode === 'password'">
           <view class="password-field">
             <text class="password-field__label">原密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.oldPassword }">
               <input
                 v-model="form.oldPassword"
                 class="password-field__input"
                 :password="!showOldPassword"
+                :aria-invalid="fieldErrors.oldPassword ? 'true' : undefined"
                 placeholder="请输入原密码"
               />
               <view class="password-field__toggle" @tap.stop="showOldPassword = !showOldPassword">
                 <PasswordEyeIcon :slashed="showOldPassword" />
               </view>
             </view>
+            <view v-if="fieldErrors.oldPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.oldPassword" tone="error" compact />
+            </view>
           </view>
 
           <view class="password-field">
             <text class="password-field__label">新密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.newPassword }">
               <input
                 v-model="form.newPassword"
                 class="password-field__input"
                 :password="!showNewPassword"
+                :aria-invalid="fieldErrors.newPassword ? 'true' : undefined"
                 :placeholder="`至少 ${minPwdLen} 位`"
               />
               <view class="password-field__toggle" @tap.stop="showNewPassword = !showNewPassword">
                 <PasswordEyeIcon :slashed="showNewPassword" />
               </view>
             </view>
+            <view v-if="fieldErrors.newPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.newPassword" tone="error" compact />
+            </view>
           </view>
 
           <view class="password-field password-field--last">
             <text class="password-field__label">确认密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.confirmPassword }">
               <input
                 v-model="form.confirmPassword"
                 class="password-field__input"
                 :password="!showConfirmPassword"
+                :aria-invalid="fieldErrors.confirmPassword ? 'true' : undefined"
                 placeholder="再次输入新密码"
               />
               <view class="password-field__toggle" @tap.stop="showConfirmPassword = !showConfirmPassword">
                 <PasswordEyeIcon :slashed="showConfirmPassword" />
               </view>
+            </view>
+            <view v-if="fieldErrors.confirmPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.confirmPassword" tone="error" compact />
             </view>
           </view>
         </template>
@@ -115,11 +127,15 @@
           <view class="password-field">
             <text class="password-field__label">验证码</text>
             <view class="password-field__sms-row">
-              <view class="password-field__input-wrap password-field__input-wrap--sms">
+              <view
+                class="password-field__input-wrap password-field__input-wrap--sms"
+                :class="{ 'is-error': !!fieldErrors.code }"
+              >
                 <input
                   v-model="smsForm.smsCode"
                   class="password-field__input"
                   :maxlength="6"
+                  :aria-invalid="fieldErrors.code ? 'true' : undefined"
                   placeholder="请输入验证码"
                 />
               </view>
@@ -132,35 +148,46 @@
                 {{ smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码' }}
               </button>
             </view>
+            <view v-if="fieldErrors.code" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.code" tone="error" compact />
+            </view>
           </view>
 
           <view class="password-field">
             <text class="password-field__label">新密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.newPassword }">
               <input
                 v-model="smsForm.newPassword"
                 class="password-field__input"
                 :password="!showSmsNewPassword"
+                :aria-invalid="fieldErrors.newPassword ? 'true' : undefined"
                 :placeholder="`至少 ${minPwdLen} 位`"
               />
               <view class="password-field__toggle" @tap.stop="showSmsNewPassword = !showSmsNewPassword">
                 <PasswordEyeIcon :slashed="showSmsNewPassword" />
               </view>
             </view>
+            <view v-if="fieldErrors.newPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.newPassword" tone="error" compact />
+            </view>
           </view>
 
           <view class="password-field password-field--last">
             <text class="password-field__label">确认密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.confirmPassword }">
               <input
                 v-model="smsForm.confirmPassword"
                 class="password-field__input"
                 :password="!showSmsConfirmPassword"
+                :aria-invalid="fieldErrors.confirmPassword ? 'true' : undefined"
                 placeholder="再次输入新密码"
               />
               <view class="password-field__toggle" @tap.stop="showSmsConfirmPassword = !showSmsConfirmPassword">
                 <PasswordEyeIcon :slashed="showSmsConfirmPassword" />
               </view>
+            </view>
+            <view v-if="fieldErrors.confirmPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.confirmPassword" tone="error" compact />
             </view>
           </view>
         </template>
@@ -169,11 +196,15 @@
           <view class="password-field">
             <text class="password-field__label">邮箱验证码</text>
             <view class="password-field__sms-row">
-              <view class="password-field__input-wrap password-field__input-wrap--sms">
+              <view
+                class="password-field__input-wrap password-field__input-wrap--sms"
+                :class="{ 'is-error': !!fieldErrors.code }"
+              >
                 <input
                   v-model="emailForm.emailCode"
                   class="password-field__input"
                   :maxlength="6"
+                  :aria-invalid="fieldErrors.code ? 'true' : undefined"
                   placeholder="请输入 6 位验证码"
                 />
               </view>
@@ -186,35 +217,46 @@
                 {{ emailCountdown > 0 ? `${emailCountdown}s` : '获取验证码' }}
               </button>
             </view>
+            <view v-if="fieldErrors.code" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.code" tone="error" compact />
+            </view>
           </view>
 
           <view class="password-field">
             <text class="password-field__label">新密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.newPassword }">
               <input
                 v-model="emailForm.newPassword"
                 class="password-field__input"
                 :password="!showEmailNewPassword"
+                :aria-invalid="fieldErrors.newPassword ? 'true' : undefined"
                 :placeholder="`至少 ${minPwdLen} 位`"
               />
               <view class="password-field__toggle" @tap.stop="showEmailNewPassword = !showEmailNewPassword">
                 <PasswordEyeIcon :slashed="showEmailNewPassword" />
               </view>
             </view>
+            <view v-if="fieldErrors.newPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.newPassword" tone="error" compact />
+            </view>
           </view>
 
           <view class="password-field password-field--last">
             <text class="password-field__label">确认密码</text>
-            <view class="password-field__input-wrap">
+            <view class="password-field__input-wrap" :class="{ 'is-error': !!fieldErrors.confirmPassword }">
               <input
                 v-model="emailForm.confirmPassword"
                 class="password-field__input"
                 :password="!showEmailConfirmPassword"
+                :aria-invalid="fieldErrors.confirmPassword ? 'true' : undefined"
                 placeholder="再次输入新密码"
               />
               <view class="password-field__toggle" @tap.stop="showEmailConfirmPassword = !showEmailConfirmPassword">
                 <PasswordEyeIcon :slashed="showEmailConfirmPassword" />
               </view>
+            </view>
+            <view v-if="fieldErrors.confirmPassword" class="password-field__error">
+              <AppInlineAlert :text="fieldErrors.confirmPassword" tone="error" compact />
             </view>
           </view>
         </template>
@@ -250,6 +292,7 @@ import IconFont from '@/components/base/IconFont/index.vue'
 import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
 import PasswordEyeIcon from '@/components/base/PasswordEyeIcon/index.vue'
 import PageFooter from '@/components/base/PageFooter/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 import SliderCaptcha from '@/components/business/shared/SliderCaptcha/index.vue'
 import { usePasswordForm } from '@/composables/profile/usePasswordForm'
 
@@ -271,6 +314,7 @@ const {
   form,
   smsForm,
   emailForm,
+  fieldErrors,
   canUseSmsReset,
   canUseEmailReset,
   maskedMobile,
@@ -358,14 +402,18 @@ onLoad((options) => {
   justify-content: center;
   gap: 10rpx;
   height: 80rpx;
-  border-radius: $radius-lg;
+  border-radius: $radius-full;
   font-size: $font-size-sm;
   font-weight: $font-weight-semibold;
   color: $color-text-secondary;
   background: $color-bg-card;
   border: 1px solid $color-border-light;
   box-shadow: $shadow-card;
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, color $duration-fast ease, box-shadow $duration-fast $ease-out;
+
+  &:active {
+    transform: scale(0.97);
+  }
 
   &--active {
     color: #fff;
@@ -444,24 +492,33 @@ onLoad((options) => {
   align-items: center;
   width: 100%;
   min-height: 84rpx;
-  padding: 0 12rpx 0 24rpx;
+  padding: 0 14rpx 0 28rpx;
   border: 1px solid #e2e8f0;
-  border-radius: 16rpx;
+  border-radius: $radius-full;
   background: #f8fafc;
   box-sizing: border-box;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: border-color $duration-fast $ease-out, background-color $duration-fast ease, box-shadow $duration-fast $ease-out;
 
   &:focus-within {
-    border-color: #010710;
+    border-color: $color-primary;
     background: #ffffff;
-    box-shadow: 0 0 0 4rpx rgba(1, 7, 16, 0.06);
+    box-shadow: 0 0 0 4rpx rgba(79, 70, 229, 0.12);
+  }
+
+  &.is-error {
+    border-color: rgba(239, 68, 68, 0.65);
+    box-shadow: 0 0 0 3rpx rgba(239, 68, 68, 0.12);
   }
 
   &--sms {
     flex: 1;
     min-width: 0;
-    padding: 0 24rpx;
+    padding: 0 28rpx;
   }
+}
+
+.password-field__error {
+  margin-top: 12rpx;
 }
 
 .password-field__input {
@@ -513,17 +570,22 @@ onLoad((options) => {
 
 .password-field__sms-btn {
   flex-shrink: 0;
-  min-width: 168rpx;
-  height: 80rpx;
-  line-height: 80rpx;
+  min-width: 176rpx;
+  height: 84rpx;
+  line-height: 84rpx;
   margin: 0;
-  padding: 0 20rpx;
-  border-radius: $radius-md;
+  padding: 0 28rpx;
+  border-radius: $radius-full;
   background: $color-primary-muted;
   color: $color-primary;
   font-size: $font-size-sm;
   font-weight: $font-weight-semibold;
   border: none;
+  transition: transform $duration-fast $ease-out, opacity $duration-fast ease;
+
+  &:active:not([disabled]) {
+    transform: scale(0.96);
+  }
 
   &::after {
     border: none;

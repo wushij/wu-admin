@@ -92,11 +92,6 @@
       "count": 2
     }
   },
-  "src/pages-sub/mine/email-bind.vue": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/pages-sub/mine/password.vue": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -201,9 +196,6 @@
   "src/pages-sub/system/security/index.vue": {
     "@typescript-eslint/no-unused-vars": {
       "count": 3
-    },
-    "max-lines": {
-      "count": 1
     }
   },
   "src/shime-uni.d.ts": {

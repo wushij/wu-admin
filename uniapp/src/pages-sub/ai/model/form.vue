@@ -638,7 +638,11 @@ onLoad((options) => {
   border-radius: 18rpx;
   background: #f8fafc;
   border: 2rpx solid #e2e8f0;
-  transition: all 0.2s ease;
+  transition: transform $duration-fast $ease-out, background-color $duration-fast ease, border-color $duration-fast ease, box-shadow $duration-fast $ease-out;
+
+  &:active {
+    transform: scale(0.97);
+  }
 
   &.active {
     background: rgba(79, 70, 229, 0.06);

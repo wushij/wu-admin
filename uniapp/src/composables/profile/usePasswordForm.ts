@@ -1,4 +1,4 @@
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { getConfig } from '@/api/system/auth'
 import {
   getProfile, changePassword, sendProfilePasswordSmsCode, resetPasswordBySms,
@@ -43,6 +43,33 @@ export function usePasswordForm() {
     emailCode: '',
     newPassword: '',
     confirmPassword: '',
+  })
+
+  const fieldErrors = reactive({
+    oldPassword: '',
+    code: '',
+    newPassword: '',
+    confirmPassword: '',
+  })
+
+  function clearFieldErrors() {
+    fieldErrors.oldPassword = ''
+    fieldErrors.code = ''
+    fieldErrors.newPassword = ''
+    fieldErrors.confirmPassword = ''
+  }
+
+  watch(() => form.oldPassword, () => {
+    if (fieldErrors.oldPassword) fieldErrors.oldPassword = ''
+  })
+  watch([() => form.newPassword, () => smsForm.newPassword, () => emailForm.newPassword], () => {
+    if (fieldErrors.newPassword) fieldErrors.newPassword = ''
+  })
+  watch([() => form.confirmPassword, () => smsForm.confirmPassword, () => emailForm.confirmPassword], () => {
+    if (fieldErrors.confirmPassword) fieldErrors.confirmPassword = ''
+  })
+  watch([() => smsForm.smsCode, () => emailForm.emailCode], () => {
+    if (fieldErrors.code) fieldErrors.code = ''
   })
 
   let smsTimer: ReturnType<typeof setInterval> | null = null
@@ -107,6 +134,7 @@ export function usePasswordForm() {
       return
     }
     mode.value = 'sms'
+    clearFieldErrors()
     resetPasswordForm()
   }
 
@@ -116,41 +144,55 @@ export function usePasswordForm() {
       return
     }
     mode.value = 'email'
+    clearFieldErrors()
     resetPasswordForm()
   }
 
   function closeSmsMode() {
     mode.value = 'password'
+    clearFieldErrors()
     resetSmsForm()
   }
 
   function closeEmailMode() {
     mode.value = 'password'
+    clearFieldErrors()
     resetEmailForm()
   }
 
   function validatePwd(newPassword: string, confirmPassword: string) {
-    if (!newPassword || !confirmPassword) {
-      uni.showToast({ title: '请填写完整', icon: 'none' })
-      return false
+    let ok = true
+    if (!newPassword) {
+      fieldErrors.newPassword = '请输入新密码'
+      ok = false
+    } else if (newPassword.length < minPwdLen.value) {
+      fieldErrors.newPassword = `新密码长度至少 ${minPwdLen.value} 位`
+      ok = false
+    } else {
+      fieldErrors.newPassword = ''
     }
-    if (newPassword !== confirmPassword) {
-      uni.showToast({ title: '两次密码不一致', icon: 'none' })
-      return false
+    if (!confirmPassword) {
+      fieldErrors.confirmPassword = '请再次确认新密码'
+      ok = false
+    } else if (newPassword && newPassword !== confirmPassword) {
+      fieldErrors.confirmPassword = '两次输入的密码不一致'
+      ok = false
+    } else {
+      fieldErrors.confirmPassword = ''
     }
-    if (newPassword.length < minPwdLen.value) {
-      uni.showToast({ title: `密码至少 ${minPwdLen.value} 位`, icon: 'none' })
-      return false
-    }
-    return true
+    return ok
   }
 
   async function submit() {
+    let ok = true
     if (!form.oldPassword) {
-      uni.showToast({ title: '请输入原密码', icon: 'none' })
-      return
+      fieldErrors.oldPassword = '请输入原密码'
+      ok = false
+    } else {
+      fieldErrors.oldPassword = ''
     }
-    if (!validatePwd(form.newPassword, form.confirmPassword)) return
+    if (!validatePwd(form.newPassword, form.confirmPassword)) ok = false
+    if (!ok) return
     saving.value = true
     try {
       // 与登录/注册保持一致：口令走 SM2 传输加密（后端解密后校验）
@@ -220,11 +262,15 @@ export function usePasswordForm() {
   }
 
   async function submitSmsReset() {
+    let ok = true
     if (!smsForm.smsCode.trim()) {
-      uni.showToast({ title: '请输入验证码', icon: 'none' })
-      return
+      fieldErrors.code = '请输入短信验证码'
+      ok = false
+    } else {
+      fieldErrors.code = ''
     }
-    if (!validatePwd(smsForm.newPassword, smsForm.confirmPassword)) return
+    if (!validatePwd(smsForm.newPassword, smsForm.confirmPassword)) ok = false
+    if (!ok) return
     saving.value = true
     try {
       await resetPasswordBySms({
@@ -243,11 +289,15 @@ export function usePasswordForm() {
   }
 
   async function submitEmailReset() {
+    let ok = true
     if (!emailForm.emailCode.trim()) {
-      uni.showToast({ title: '请输入邮箱验证码', icon: 'none' })
-      return
+      fieldErrors.code = '请输入邮箱验证码'
+      ok = false
+    } else {
+      fieldErrors.code = ''
     }
-    if (!validatePwd(emailForm.newPassword, emailForm.confirmPassword)) return
+    if (!validatePwd(emailForm.newPassword, emailForm.confirmPassword)) ok = false
+    if (!ok) return
     saving.value = true
     try {
       await resetPasswordByEmail({
@@ -282,6 +332,7 @@ export function usePasswordForm() {
     form,
     smsForm,
     emailForm,
+    fieldErrors,
     canUseSmsReset,
     canUseEmailReset,
     maskedMobile,

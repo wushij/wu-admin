@@ -128,6 +128,7 @@ import { useMessageTab, type ChatSessionPreview } from '@/composables/chat/useMe
 import { useTabBarPage } from '@/composables/base/useTabBarPage'
 import { openInboxItem, inboxBizLabel } from '@/utils/nav/inbox-nav'
 import { showConfirm } from '@/utils/app-dialog'
+import { showSnackbar } from '@/utils/app-snackbar'
 import { deleteNotice } from '@/api/system/notice'
 import type { IconName } from '@/constants/iconfont'
 import type { NoticeVO } from '@/types/message'
@@ -227,7 +228,7 @@ function goList() {
 
 async function onReadAll() {
   await markAllRead()
-  uni.showToast({ title: '已全部标记已读', icon: 'success' })
+  showSnackbar({ message: '已全部标记为已读', tone: 'success' })
 }
 
 onPullDownRefresh(async () => {
@@ -270,7 +271,21 @@ onPullDownRefresh(async () => {
   border-radius: $radius-lg;
   background: $color-bg-card;
   box-shadow: $shadow-card;
+  transition: transform $duration-fast $ease-out, box-shadow $duration-fast $ease-out;
+
+  &:active {
+    transform: scale(0.985);
+  }
 }
+
+/* #ifdef H5 */
+@media (hover: hover) and (pointer: fine) {
+  .message-item:hover {
+    transform: translateY(-3rpx);
+    box-shadow: $shadow-hover-lift;
+  }
+}
+/* #endif */
 
 .message-item--unread {
   background: rgba(79, 70, 229, 0.06);
@@ -334,9 +349,10 @@ onPullDownRefresh(async () => {
 
 .message-item__tag {
   display: inline-block;
-  padding: 4rpx 14rpx;
-  border-radius: 8rpx;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-full;
   font-size: $font-size-xs;
+  font-weight: $font-weight-semibold;
   color: $color-primary;
   background: $color-primary-muted;
   line-height: 1.4;

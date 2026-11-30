@@ -62,7 +62,7 @@
       </view>
 
       <view class="ai-quota-hint">
-        <text class="ai-quota-hint__text">💡 多角色用户自动按最高配额生效；配额 0 表示该角色不设限制。</text>
+        <AppInlineAlert text="多角色用户自动按最高配额生效；配额 0 表示该角色不设限制。" tone="info" compact />
       </view>
     </view>
   </view>
@@ -73,6 +73,7 @@
 import ConfigRadioGroup from '@/components/business/system/ConfigRadioGroup/index.vue'
 import FormCell from '@/components/base/FormCell/index.vue'
 import NumberStepper from '@/components/base/NumberStepper/index.vue'
+import AppInlineAlert from '@/components/base/AppInlineAlert/index.vue'
 
 import type { AiAdminConfig } from '@/types/config-types'
 
