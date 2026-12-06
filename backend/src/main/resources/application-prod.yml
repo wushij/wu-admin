@@ -15,6 +15,17 @@ spring:
 app:
   security:
     cookie-secure: true
+    # 国密加密体系：生产环境密钥一律通过环境变量注入，缺任意一项即启动失败（见 SecurityCryptoProperties）
+    crypto:
+      db-storage-key: ${WU_SECURITY_DB_STORAGE_KEY:}
+      search-index-key: ${WU_SECURITY_SEARCH_INDEX_KEY:}
+      # 字段加密开关：迁移脚本回填完成后再置为 true
+      db-encrypt-enabled: ${WU_SECURITY_DB_ENCRYPT_ENABLED:false}
+      sm2:
+        key-version: ${WU_SECURITY_SM2_KEY_VERSION:1}
+        private-key: ${WU_SECURITY_SM2_PRIVATE_KEY:}
+        public-key: ${WU_SECURITY_SM2_PUBLIC_KEY:}
+        envelope-ttl-ms: 300000
   cors:
     allowed-origins: "https://wushij.com,https://www.wushij.com,https://app.wushij.com"
 

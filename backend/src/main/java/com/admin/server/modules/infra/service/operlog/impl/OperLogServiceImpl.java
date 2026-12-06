@@ -21,8 +21,18 @@ import java.util.stream.Collectors;
 @Service
 public class OperLogServiceImpl extends ServiceImpl<OperLogMapper, OperLogDO> implements OperLogService {
 
+    /** 独立 logger：本类继承的 ServiceImpl 链上存在名为 log 的字段，直接用会与方法重载冲突 */
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger(OperLogServiceImpl.class);
+
+    /** 日志哈希链串行化锁：保证「读最新哈希 → 计算 → 写入」不被并发打断 */
+    private static final Object LOG_CHAIN_LOCK = new Object();
+
     @Resource
     private UserService userService;
+
+    @Resource
+    private com.admin.server.modules.infra.framework.operlog.LogIntegrityService logIntegrityService;
 
     @Override
     public PageResult<OperLogDO> page(Integer pageNo, Integer pageSize, String title, String operName, Integer status) {
@@ -98,7 +108,24 @@ public class OperLogServiceImpl extends ServiceImpl<OperLogMapper, OperLogDO> im
     @Override
     @Async
     public void recordLog(OperLogDO operLog) {
-        save(operLog);
+        // 哈希链要求「读取最新哈希 → 计算 → 写入」三步原子，
+        // 否则并发写入会让两条日志引用同一个 prevHash，形成分叉使链失效。
+        // 这里用单实例内的同步块串行化；多实例部署时应改用数据库行锁或分布式锁，
+        // 当前项目为单实例部署，同步块已足够且没有额外开销。
+        synchronized (LOG_CHAIN_LOCK) {
+            try {
+                OperLogDO latest = getOne(new LambdaQueryWrapper<OperLogDO>()
+                        .select(OperLogDO::getCurrHash)
+                        .orderByDesc(OperLogDO::getId)
+                        .last("LIMIT 1"));
+                String latestHash = latest == null ? null : latest.getCurrHash();
+                logIntegrityService.seal(operLog, latestHash);
+            } catch (Exception e) {
+                // 链哈希计算失败不应阻断日志落库：日志本身比链更重要
+                LOGGER.warn("操作日志链哈希计算失败，本条日志将以无哈希形式写入: {}", e.getMessage());
+            }
+            save(operLog);
+        }
     }
 
     @Override

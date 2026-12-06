@@ -29,6 +29,7 @@ import com.admin.server.modules.system.service.permission.DataScopeService;
 import com.admin.server.modules.system.service.permission.event.UserPermissionChangedEvent;
 import com.admin.server.modules.system.service.user.UserService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.annotation.Resource;
 import org.springframework.context.ApplicationEventPublisher;
@@ -83,6 +84,9 @@ public class UserServiceImpl implements UserService {
     @Resource
     private com.admin.server.modules.system.service.config.SystemConfigHelper systemConfigHelper;
 
+    @Resource
+    private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
+
     @Override
     public List<UserDO> listAll() {
         LambdaQueryWrapper<UserDO> wrapper = new LambdaQueryWrapper<>();
@@ -120,15 +124,30 @@ public class UserServiceImpl implements UserService {
         // 组织隔离：仅能查看当前角色数据范围内的用户
         dataScopeService.applyUserScope(wrapper);
         if (keyword != null && !keyword.isEmpty()) {
-            wrapper.and(w -> w.like(UserDO::getUsername, keyword)
-                    .or().like(UserDO::getNickname, keyword)
-                    .or().like(UserDO::getMobile, keyword));
+            // 手机号在库中是 SM4-GCM 随机化密文，每次加密 IV 不同，无法用 LIKE 做模糊匹配。
+            // 因此用户名/昵称保留模糊匹配，手机号改为盲索引精确匹配（HMAC-SM3 确定性哈希）。
+            // 业务含义变化：手机号从「包含匹配」收敛为「完整号码精确匹配」，
+            // 这是字段级加密后维持可检索能力的必要取舍。
+            List<String> mobileHashCandidates = blindIndexService.generateCandidates(keyword);
+            wrapper.and(w -> {
+                w.like(UserDO::getUsername, keyword)
+                        .or().like(UserDO::getNickname, keyword);
+                if (!mobileHashCandidates.isEmpty()) {
+                    w.or().in(UserDO::getMobileHash, mobileHashCandidates);
+                }
+            });
         } else {
             if (username != null && !username.isEmpty()) {
                 wrapper.like(UserDO::getUsername, username);
             }
             if (mobile != null && !mobile.isEmpty()) {
-                wrapper.like(UserDO::getMobile, mobile);
+                // 同上：改走盲索引精确匹配，兼容密钥轮换期的历史哈希
+                List<String> mobileHashCandidates = blindIndexService.generateCandidates(mobile);
+                if (mobileHashCandidates.isEmpty()) {
+                    // 无法生成盲索引（如入参为空/纯符号）时直接返回空结果，避免全表返回
+                    return PageResult.of(Collections.emptyList(), 0L);
+                }
+                wrapper.in(UserDO::getMobileHash, mobileHashCandidates);
             }
         }
         if (Boolean.TRUE.equals(loginLocked)) {
@@ -198,6 +217,8 @@ public class UserServiceImpl implements UserService {
         user.setNickname(reqVO.getNickname());
         user.setMobile(reqVO.getMobile());
         user.setEmail(reqVO.getEmail());
+        user.setMobileHash(blindIndexService.generate(reqVO.getMobile()));
+        user.setEmailHash(blindIndexService.generate(reqVO.getEmail()));
         user.setStatus(1);
         user.setDeptId(reqVO.getDeptId());
         userMapper.insert(user);
@@ -238,6 +259,11 @@ public class UserServiceImpl implements UserService {
         user.setStatus(reqVO.getStatus());
         user.setDeptId(reqVO.getDeptId());
         userMapper.updateById(user);
+        // 盲索引必须单独用 UpdateWrapper 更新，不能依赖 updateById：
+        // 清空手机号/邮箱时 generate() 返回 null，而 updateById 走默认 NOT_NULL 策略会跳过
+        // null 字段，导致 mobile 变成空串但 mobile_hash 仍保留旧值 —— 该号码会被唯一索引
+        // 永久占用，其他账号再也绑不上（Duplicate entry for key 'sys_user.uk_mobile_hash'）。
+        syncBlindIndex(user.getId(), reqVO.getMobile(), reqVO.getEmail());
         deptService.syncLeaderByUserId(user.getId(), previousNickname, user.getNickname());
         if (reqVO.getRoleId() != null) {
             permissionService.assignUserRole(user.getId(), Collections.singleton(reqVO.getRoleId()));
@@ -252,7 +278,77 @@ public class UserServiceImpl implements UserService {
     public void deleteUser(Long id) {
         requireVisibleUser(id);
         userPostMapper.deleteByUserId(id);
+        releaseBlindIndexOnDelete(id);
         userMapper.deleteById(id);
+    }
+
+    /**
+     * 软删除时处理盲索引列。
+     *
+     * <p><b>唯一键设计前提：</b>{@code uk_mobile_hash(mobile_hash, deleted)} 与
+     * {@code uk_email_hash(email_hash, deleted)} 把 {@code deleted} 纳入唯一键。
+     * 因此「未删除」的行之间哈希仍互斥（保证号码不重复绑定），
+     * 而「已删除」的行只要彼此哈希不同就不会冲突。</p>
+     *
+     * <p><b>为什么默认保留哈希：</b>回收站需要按手机号检索（{@link #recyclePage}），
+     * 且恢复时可以直接复用原哈希，不必重新解密重算。若删除即置 NULL，
+     * 回收站的手机号筛选会永远查不到数据。</p>
+     *
+     * <p><b>什么情况下降级置空：</b>同一个号码可能被删除多次（A 删除后 B 绑定同一号码再删除），
+     * 此时两行的 {@code (hash, 1)} 完全相同会撞唯一键。这种情况下只把本行哈希置空，
+     * 保留最早那条已删除记录的哈希，回收站仍能通过号码检索到它。</p>
+     *
+     * <p><b>为什么必须用 UpdateWrapper：</b>实体更新走 MyBatis-Plus 默认 NOT_NULL 策略，
+     * 无法把字段显式置为 null。</p>
+     *
+     * @param userId 待删除的用户 ID
+     */
+    private void releaseBlindIndexOnDelete(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        UserDO current = userMapper.selectById(userId);
+        if (current == null) {
+            return;
+        }
+        String mobileHash = current.getMobileHash();
+        String emailHash = current.getEmailHash();
+
+        // 同号码/邮箱已被其他已删除记录占用时，本行必须置空，否则撞 (hash, deleted=1) 唯一键
+        boolean mobileConflict = mobileHash != null
+                && userMapper.countDeletedByMobileHash(mobileHash, userId) > 0;
+        boolean emailConflict = emailHash != null
+                && userMapper.countDeletedByEmailHash(emailHash, userId) > 0;
+
+        if (!mobileConflict && !emailConflict) {
+            // 无冲突：保留哈希，回收站可按号码检索，恢复时直接复用
+            return;
+        }
+        userMapper.update(null, new LambdaUpdateWrapper<UserDO>()
+                .eq(UserDO::getId, userId)
+                .set(mobileConflict, UserDO::getMobileHash, null)
+                .set(emailConflict, UserDO::getEmailHash, null));
+    }
+
+    /**
+     * 同步盲索引列（必须用 UpdateWrapper 显式写入，允许写 NULL）。
+     *
+     * <p>清空手机号/邮箱时 {@code generate()} 返回 null，若走 {@code updateById}
+     * 会被 NOT_NULL 策略跳过，造成明文列已清空、哈希列仍残留旧值，
+     * 该号码被唯一索引永久占用。</p>
+     *
+     * @param userId 用户 ID
+     * @param mobile 手机号明文（可为空，表示清空）
+     * @param email  邮箱明文（可为空，表示清空）
+     */
+    private void syncBlindIndex(Long userId, String mobile, String email) {
+        if (userId == null) {
+            return;
+        }
+        userMapper.update(null, new LambdaUpdateWrapper<UserDO>()
+                .eq(UserDO::getId, userId)
+                .set(UserDO::getMobileHash, blindIndexService.generate(mobile))
+                .set(UserDO::getEmailHash, blindIndexService.generate(email)));
     }
 
     @Override
@@ -262,8 +358,16 @@ public class UserServiceImpl implements UserService {
         DataScopeService.DataScopeContext scope = dataScopeService.getCurrentScope();
         List<Long> visibleDeptIds = scope.all() ? null : scope.deptIds();
         String selfUsername = scope.selfOnly() ? SecurityUtils.getLoginUsername() : null;
+        // 手机号在库中是随机化密文，回收站查询同样改走盲索引精确匹配
+        List<String> mobileHashes = null;
+        if (StringUtils.hasText(mobile)) {
+            mobileHashes = blindIndexService.generateCandidates(mobile);
+            if (mobileHashes.isEmpty()) {
+                return PageResult.of(Collections.emptyList(), 0L);
+            }
+        }
         Page<UserDO> deletedPage = (Page<UserDO>) userMapper.selectDeletedPage(
-                page, username, mobile, status, deptId, visibleDeptIds, selfUsername);
+                page, username, mobileHashes, status, deptId, visibleDeptIds, selfUsername);
         List<UserDO> users = deletedPage.getRecords();
         if (!users.isEmpty()) {
             Set<Long> deptIds = users.stream().map(UserDO::getDeptId).filter(id -> id != null).collect(Collectors.toSet());
@@ -284,6 +388,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void restore(Long id) {
         UserDO deleted = userMapper.selectDeletedById(id);
         if (deleted == null) {
@@ -292,10 +397,74 @@ public class UserServiceImpl implements UserService {
         if (!dataScopeService.isDeptVisible(deleted.getDeptId())) {
             throw new BusinessException(403, "无权恢复该用户");
         }
+        // 恢复前必须保证盲索引可用，否则该账号恢复后无法用手机号/邮箱登录，
+        // 也无法被按号码检索到（查询全部走 mobile_hash / email_hash）。
+        // 两种情况会缺失哈希：①删除时因同号码二次删除撞唯一键被降级置空；
+        // ②历史数据在字段加密升级前就已被删除。
+        // 这里用已解密的明文重算；同时先校验号码是否已被未删除账号占用，
+        // 避免恢复后撞 uk_mobile_hash 唯一键导致事务失败。
+        ensureBlindIndexRestorable(id, deleted);
         int rows = userMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站用户不存在");
         }
+    }
+
+    /**
+     * 恢复前重建缺失的盲索引，并校验号码占用冲突。
+     *
+     * @param userId  待恢复用户 ID
+     * @param deleted 回收站记录（{@code mobile}/{@code email} 已由 typeHandler 解密为明文）
+     */
+    private void ensureBlindIndexRestorable(Long userId, UserDO deleted) {
+        String mobileHash = deleted.getMobileHash();
+        String emailHash = deleted.getEmailHash();
+        if (mobileHash == null && StringUtils.hasText(deleted.getMobile())) {
+            mobileHash = blindIndexService.generate(deleted.getMobile());
+            if (mobileHash != null && userMapper.countDeletedByMobileHash(mobileHash, userId) == 0) {
+                // 仅在未删除账号中检查占用；已删除行之间不构成阻塞
+                Long occupied = countActiveByMobileHash(mobileHash);
+                if (occupied != null) {
+                    throw new BusinessException(400, "该用户的手机号已被其他账号占用，请先处理后再恢复");
+                }
+            }
+        }
+        if (emailHash == null && StringUtils.hasText(deleted.getEmail())) {
+            emailHash = blindIndexService.generate(deleted.getEmail());
+            if (emailHash != null && userMapper.countDeletedByEmailHash(emailHash, userId) == 0) {
+                Long occupied = countActiveByEmailHash(emailHash);
+                if (occupied != null) {
+                    throw new BusinessException(400, "该用户的邮箱已被其他账号占用，请先处理后再恢复");
+                }
+            }
+        }
+        if (!java.util.Objects.equals(mobileHash, deleted.getMobileHash())
+                || !java.util.Objects.equals(emailHash, deleted.getEmailHash())) {
+            userMapper.update(null, new LambdaUpdateWrapper<UserDO>()
+                    .eq(UserDO::getId, userId)
+                    .set(UserDO::getMobileHash, mobileHash)
+                    .set(UserDO::getEmailHash, emailHash));
+        }
+    }
+
+    /** 查询未删除账号中占用该手机号盲索引的用户 ID（无则返回 null） */
+    private Long countActiveByMobileHash(String mobileHash) {
+        UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
+                .eq(UserDO::getMobileHash, mobileHash)
+                .eq(UserDO::getDeleted, 0)
+                .select(UserDO::getId)
+                .last("LIMIT 1"));
+        return exist == null ? null : exist.getId();
+    }
+
+    /** 查询未删除账号中占用该邮箱盲索引的用户 ID（无则返回 null） */
+    private Long countActiveByEmailHash(String emailHash) {
+        UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
+                .eq(UserDO::getEmailHash, emailHash)
+                .eq(UserDO::getDeleted, 0)
+                .select(UserDO::getId)
+                .last("LIMIT 1"));
+        return exist == null ? null : exist.getId();
     }
 
     @Override

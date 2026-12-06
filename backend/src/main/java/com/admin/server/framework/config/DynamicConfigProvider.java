@@ -29,6 +29,15 @@ public interface DynamicConfigProvider {
     boolean isNonceEnabled();
     boolean isSm2SignEffective();
     boolean isSm4EncryptEffective();
+
+    /**
+     * SM2 数字信封（模式 B）是否生效。
+     *
+     * <p>关闭后过滤器会拒绝 {@code X-Encrypted-Payload: SM2-SM4-GCM} 的请求，
+     * 客户端收到 403 后回退到会话密钥模式（模式 A）。用于兼容性问题时的紧急降级。</p>
+     */
+    boolean isSm2EnvelopeEnabled();
+
     String getSm3SignKey();
     String getSm4SecretKey();
 

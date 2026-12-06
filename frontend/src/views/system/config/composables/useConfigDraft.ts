@@ -103,6 +103,8 @@ const DEFAULTS = {
     sm3SignEnabled: true,
     timestampEnabled: true,
     nonceEnabled: true,
+    sm2EnvelopeEnabled: true,
+    sm2KeyVersion: 1,
     riskEnabled: true,
     riskWindowMinutes: 60,
     riskNoticeScore: 30,

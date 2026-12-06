@@ -78,6 +78,10 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
     private SliderCaptchaService sliderCaptchaService;
     @Mock
     private com.admin.server.framework.security.core.service.VerificationCodeGuard verificationCodeGuard;
+    @Mock
+    private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
+    @Mock
+    private com.admin.server.framework.security.core.crypto.Sm3PasswordEncoder sm3PasswordEncoder;
 
     @InjectMocks
     private AuthServiceImpl authService;
@@ -87,6 +91,10 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
         when(systemConfigHelper.getLoginPerIpMinute()).thenReturn(0);
         when(systemConfigHelper.isCaptchaEnabled()).thenReturn(false);
         when(loginLockService.checkLoginLockMessage(anyString(), anyString())).thenReturn(null);
+
+        // 口令编码器：测试里存储值视为合法格式且无需升级，避免走真实 SM3-KDF 计算
+        when(sm3PasswordEncoder.isSupportedFormat(anyString())).thenReturn(true);
+        when(sm3PasswordEncoder.isNeedUpgrade(anyString())).thenReturn(false);
 
         RAtomicLong counter = mock(RAtomicLong.class);
         when(counter.incrementAndGet()).thenReturn(1L);
@@ -245,6 +253,8 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
 
             UserDO user = ServiceTestFixtures.user(1L, "alice", 1);
             user.setMobile("13800138000");
+            // 手机号登录走盲索引查询，需让候选哈希非空，否则 findUserByMobile 会提前返回 null
+            when(blindIndexService.generateCandidates(anyString())).thenReturn(java.util.List.of("hash-13800138000"));
             when(userMapper.selectOne(MybatisMockMatchers.anyLambdaQueryWrapper())).thenReturn(user);
 
             @SuppressWarnings("unchecked")

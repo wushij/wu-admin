@@ -43,6 +43,8 @@ public class ProfileSmsMobileBindService {
     private SliderCaptchaService sliderCaptchaService;
     @Resource
     private com.admin.server.framework.security.core.service.VerificationCodeGuard verificationCodeGuard;
+    @Resource
+    private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
 
     public String sendBindCode(Long userId, String newMobile, String clientIp, String sliderToken, String offsetXStr) {
         if (userId == null) {
@@ -60,7 +62,7 @@ public class ProfileSmsMobileBindService {
             return "新手机号不能与当前绑定的号码相同";
         }
         UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
-                .eq(UserDO::getMobile, phone)
+                .in(UserDO::getMobileHash, blindIndexService.generateCandidates(phone))
                 .ne(UserDO::getId, userId)
                 .eq(UserDO::getDeleted, 0));
         if (exist != null) {
@@ -105,7 +107,7 @@ public class ProfileSmsMobileBindService {
             return "请输入短信验证码";
         }
         UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
-                .eq(UserDO::getMobile, phone)
+                .in(UserDO::getMobileHash, blindIndexService.generateCandidates(phone))
                 .ne(UserDO::getId, userId)
                 .eq(UserDO::getDeleted, 0));
         if (exist != null) {
@@ -116,6 +118,8 @@ public class ProfileSmsMobileBindService {
             return verifyErr;
         }
         user.setMobile(phone);
+        // 同步写入盲索引，保证后续按手机号精确查询（登录、去重）能命中
+        user.setMobileHash(blindIndexService.generate(phone));
         return null;
     }
 

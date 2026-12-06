@@ -13,3 +13,21 @@ spring:
       port: 6379
       database: 1
 
+# 国密加密体系：本地开发使用固定演示密钥，便于重启后历史密文仍可解密。
+# 生产环境严禁使用这里的任何值，必须通过环境变量注入（见 application-prod.yml）。
+app:
+  security:
+    crypto:
+      # 数据库 PII 字段（手机号/邮箱）加密密钥，必须恰好 16 字节
+      db-storage-key: "dev-db-key-16byte"
+      # SM3-HMAC 盲索引密钥，用于加密字段的精确检索
+      search-index-key: "dev-search-index-key-for-local-only"
+      # 是否启用数据库字段加密：本地默认开启，与生产保持同一套加密链路，
+      # 避免「本地能跑、线上才暴露问题」。存量数据由 CryptoMigrationRunner 自动回填。
+      db-encrypt-enabled: true
+      sm2:
+        key-version: 1
+        private-key: "f3e950599fae0ad30cd295371d4c5e824ef7bb8ca57759fd9bb06d5cc842b24a"
+        public-key: "04734d163c183106a53c69c79b7dcc4f37e109f20d5657f4d187cd0630261ff08c48338ecb11fa455228e87d1d868ad9dd0dafbb81a17147747c8d44b5ed2cdad3"
+        envelope-ttl-ms: 300000
+

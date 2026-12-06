@@ -57,10 +57,12 @@ DROP TABLE IF EXISTS sys_user;
 CREATE TABLE sys_user (
     id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '用户ID',
     username VARCHAR(50) NOT NULL COMMENT '用户名',
-    password VARCHAR(100) NOT NULL COMMENT '密码',
+    password VARCHAR(255) NOT NULL COMMENT '密码哈希（SM3-KDF 或存量 BCrypt）',
     nickname VARCHAR(50) NOT NULL COMMENT '昵称',
-    mobile VARCHAR(20) DEFAULT NULL COMMENT '手机号',
-    email VARCHAR(100) DEFAULT NULL COMMENT '邮箱',
+    mobile VARCHAR(255) DEFAULT NULL COMMENT '手机号（启用字段加密后为 SM4-GCM 密文）',
+    mobile_hash VARCHAR(64) DEFAULT NULL COMMENT '手机号盲索引（HMAC-SM3，用于密文状态下的精确检索）',
+    email VARCHAR(255) DEFAULT NULL COMMENT '邮箱（启用字段加密后为 SM4-GCM 密文）',
+    email_hash VARCHAR(64) DEFAULT NULL COMMENT '邮箱盲索引（HMAC-SM3，用于密文状态下的精确检索）',
     avatar VARCHAR(255) DEFAULT NULL COMMENT '头像',
     gender TINYINT DEFAULT 0 COMMENT '性别(0-未知 1-男 2-女)',
     status TINYINT DEFAULT 1 COMMENT '状态 0:禁用 1:启用 2:待审核 3:审核未通过',
@@ -72,7 +74,8 @@ CREATE TABLE sys_user (
     updater VARCHAR(64) DEFAULT '' COMMENT '更新者',
     deleted TINYINT DEFAULT 0 COMMENT '是否删除',
     UNIQUE KEY uk_username (username),
-    INDEX idx_mobile (mobile),
+    UNIQUE KEY uk_mobile_hash (mobile_hash, deleted),
+    UNIQUE KEY uk_email_hash (email_hash, deleted),
     INDEX idx_dept_id (dept_id),
     INDEX idx_deleted_status (deleted, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户表';
@@ -129,7 +132,7 @@ CREATE TABLE sys_dept (
     leader_name VARCHAR(50) DEFAULT NULL COMMENT '负责人',
     leader_user_id BIGINT DEFAULT NULL COMMENT '负责人用户ID',
     phone VARCHAR(20) DEFAULT NULL COMMENT '联系电话',
-    email VARCHAR(100) DEFAULT NULL COMMENT '邮箱',
+    email VARCHAR(255) DEFAULT NULL COMMENT '邮箱（启用字段加密后为 SM4-GCM 密文）',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     creator VARCHAR(64) DEFAULT '' COMMENT '创建者',
@@ -264,12 +267,36 @@ CREATE TABLE sys_oper_log (
     error_msg VARCHAR(2000) DEFAULT NULL COMMENT '错误消息',
     oper_time DATETIME DEFAULT NULL COMMENT '操作时间',
     cost_time BIGINT DEFAULT 0 COMMENT '消耗时间(ms)',
+    prev_hash VARCHAR(64) DEFAULT NULL COMMENT '上一条日志的链哈希（SM3）',
+    curr_hash VARCHAR(64) DEFAULT NULL COMMENT '本条日志的链哈希（SM3），供下一条引用',
     PRIMARY KEY (id),
     INDEX idx_oper_time (oper_time),
     INDEX idx_oper_name (oper_name),
     INDEX idx_title (title),
     INDEX idx_oper_time_status (oper_time, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志表';
+
+-- §7.2.1 数据加密密钥版本表（国密密钥轮换）
+-- 密文内嵌 v{version} 前缀，解密时按版本取密钥；
+-- 轮换只需新增 ACTIVE 行并把旧行标记 DEPRECATED，存量密文无需立即迁移。
+-- key_material 不落明文：存储用平台主密钥加密后的 SM4-GCM 密文。
+DROP TABLE IF EXISTS sys_security_key_version;
+CREATE TABLE sys_security_key_version (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    key_alias VARCHAR(64) NOT NULL COMMENT '密钥用途别名，如 db-storage-key / search-index-key',
+    key_version INT NOT NULL COMMENT '密钥版本号，从 1 开始递增，密文中内嵌该值',
+    key_material VARCHAR(1024) NOT NULL COMMENT '密钥材料（SM4-GCM 加密存储，不落明文）',
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' COMMENT '状态：ACTIVE=当前活跃 DEPRECATED=历史可用 REVOKED=已吊销',
+    remark VARCHAR(255) DEFAULT NULL COMMENT '备注，记录轮换原因与操作人',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    creator VARCHAR(64) DEFAULT '' COMMENT '创建者',
+    updater VARCHAR(64) DEFAULT '' COMMENT '更新者',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '是否删除：0=未删除 1=已删除',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_alias_version (key_alias, key_version),
+    KEY idx_alias_status (key_alias, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据加密密钥版本表';
 
 -- §7.3 定时任务（sys_job / sys_job_log，Quartz 调度）
 DROP TABLE IF EXISTS sys_job_log;

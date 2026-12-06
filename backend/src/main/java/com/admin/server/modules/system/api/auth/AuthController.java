@@ -7,6 +7,7 @@ import com.admin.server.common.core.CommonResult;
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.log.annotation.Log;
 import com.admin.server.common.exception.BusinessException;
+import com.admin.server.framework.security.core.Sm2EnvelopeService;
 import com.admin.server.modules.system.api.auth.vo.EmailCodeReqVO;
 import com.admin.server.modules.system.api.auth.vo.ForgotPasswordCheckReqVO;
 import com.admin.server.modules.system.api.auth.vo.ForgotPasswordResetReqVO;
@@ -54,6 +55,8 @@ public class AuthController {
     private StringRedisTemplate stringRedisTemplate;
     @Resource
     private com.admin.server.framework.security.core.service.VerificationCodeGuard verificationCodeGuard;
+    @Resource
+    private com.admin.server.framework.security.core.Sm2EnvelopeService sm2EnvelopeService;
 
     @Operation(summary = "获取验证码")
     @GetMapping("/captcha")
@@ -87,6 +90,31 @@ public class AuthController {
     @GetMapping("/config")
     public CommonResult<Map<String, Object>> config() {
         return CommonResult.success(authService.getPublicConfig());
+    }
+
+    /**
+     * 获取 SM2 信封公钥与密钥版本（模式 B 数字信封前置接口）。
+     *
+     * <p>公开路径，无需登录：客户端在提交登录/注册/改密请求前先取公钥，
+     * 用它对一次性会话种子做 SM2 加密。公钥本身不敏感，可安全公开；
+     * 私钥只留在服务端，任何接口都不会下发。</p>
+     *
+     * <p>返回 {@code enabled=false} 表示服务端未配置 SM2 私钥，模式 B 不可用，
+     * 客户端应回退到会话密钥模式。</p>
+     */
+    @Operation(summary = "获取 SM2 信封公钥")
+    @GetMapping("/sm2-public-key")
+    public CommonResult<Map<String, Object>> sm2PublicKey() {
+        Sm2EnvelopeService.PublicKeySnapshot snapshot = sm2EnvelopeService.getActivePublicKey();
+        if (snapshot == null) {
+            return CommonResult.success(Map.of("enabled", false));
+        }
+        Map<String, Object> result = new java.util.HashMap<>();
+        result.put("enabled", true);
+        result.put("keyVersion", snapshot.keyVersion());
+        result.put("publicKey", snapshot.publicKeyHex());
+        result.put("protocol", Sm2EnvelopeService.PROTOCOL_MODE);
+        return CommonResult.success(result);
     }
 
     @Resource

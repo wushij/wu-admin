@@ -17,7 +17,7 @@
             <el-icon><component :is="eng.icon" /></el-icon>
           </div>
           <div class="engine-status-tags">
-            <el-tag v-if="activeType === eng.type" type="success" size="small" effect="dark">
+            <el-tag v-if="activeType === eng.type" type="primary" size="small" effect="dark">
               当前生效
             </el-tag>
             <el-tag v-else type="info" size="small" effect="plain">
@@ -582,24 +582,11 @@ onMounted(() => {
 .engine-card.selected {
   border-color: var(--el-color-primary);
   background: var(--el-color-primary-light-9, rgba(64, 158, 255, 0.06));
-  box-shadow: 0 0 0 1px var(--el-color-primary);
+  box-shadow: 0 0 0 3px var(--el-color-primary-light-8, rgba(64, 158, 255, 0.16));
 }
 
 .engine-card.selected:hover {
-  box-shadow: 0 0 0 1px var(--el-color-primary), 0 4px 12px rgba(0, 0, 0, 0.05);
-}
-
-.engine-card.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--el-color-success);
-  border-top-left-radius: 10px;
-  border-bottom-left-radius: 10px;
-  pointer-events: none;
+  box-shadow: 0 0 0 3px var(--el-color-primary-light-8, rgba(64, 158, 255, 0.16)), 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
 .engine-top {

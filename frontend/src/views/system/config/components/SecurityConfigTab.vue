@@ -32,6 +32,45 @@
         <el-switch :model-value="draft.nonceEnabled ?? true" :disabled="!canEdit" @update:model-value="(v) => draft.nonceEnabled = !!v" />
         <span class="unit">校验随机数，防止高频重放攻击（Redis 单次随机数查重）</span>
       </el-form-item>
+      <el-divider content-position="left">国密加密体系</el-divider>
+      <el-form-item label="SM2 数字信封">
+        <el-switch :model-value="draft.sm2EnvelopeEnabled ?? true" :disabled="!canEdit" @update:model-value="(v) => draft.sm2EnvelopeEnabled = !!v" />
+        <span class="unit">
+          登录、注册、改密等高危接口改用「每请求一次性密钥」的 SM2+SM4-GCM 混合信封，
+          密钥不落服务端存储；关闭后回退为会话密钥模式
+        </span>
+        <el-tag v-if="!sm2KeyReady" size="small" type="warning" class="inactive-tag">未检测到 SM2 公钥，当前不会启用</el-tag>
+      </el-form-item>
+      <el-form-item label="字段级加密">
+        <el-switch :model-value="siteStore.dbEncryptEnabled" :disabled="true" />
+        <span class="unit">
+          手机号、邮箱以 SM4-GCM 加密存储。
+          <template v-if="siteStore.dbEncryptEnabled">
+            当前已开启，存量数据已完成回填
+          </template>
+          <template v-else>
+            当前未开启，由服务端配置 app.security.crypto.db-encrypt-enabled 控制
+          </template>
+        </span>
+        <el-tag v-if="siteStore.dbEncryptEnabled" size="small" type="success" class="inactive-tag">已启用</el-tag>
+        <el-tag v-else size="small" type="info" class="inactive-tag">未启用</el-tag>
+      </el-form-item>
+      <el-form-item label="盲索引检索">
+        <el-switch :model-value="siteStore.blindIndexEnabled" :disabled="true" />
+        <span class="unit">
+          加密字段通过 HMAC-SM3 盲索引保持精确查询能力（登录、去重、找回密码均依赖）
+          <template v-if="!siteStore.blindIndexEnabled">，当前未配置盲索引密钥</template>
+        </span>
+        <el-tag v-if="!siteStore.blindIndexEnabled" size="small" type="warning" class="inactive-tag">未配置密钥</el-tag>
+      </el-form-item>
+      <el-form-item label="口令哈希算法">
+        <el-tag size="small" type="success">SM3-KDF（1 万轮加盐迭代）</el-tag>
+        <span class="unit">新口令一律使用国密 SM3-KDF；存量 BCrypt 在用户下次登录成功后自动静默升级</span>
+      </el-form-item>
+      <el-form-item label="SM2 公钥版本">
+        <el-tag size="small" type="info">v{{ siteStore.sm2KeyVersion }}</el-tag>
+        <span class="unit">当前活跃密钥版本号，随公钥一同下发给客户端；轮换时递增并保留历史私钥用于过渡解密</span>
+      </el-form-item>
       <el-divider content-position="left">行为风控与分级处置</el-divider>
       <el-form-item label="启用风控">
         <el-switch :model-value="draft.riskEnabled ?? true" :disabled="!canEdit" @update:model-value="(v) => draft.riskEnabled = !!v" />
@@ -130,6 +169,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ConfigGroupMap } from '@/types/config'
+import { getSecurityConfig } from '@/utils/security/security-config'
+import { useSiteStore } from '@/store/site'
+
+const siteStore = useSiteStore()
 
 const props = defineProps<{
   draft: ConfigGroupMap['security']
@@ -148,6 +191,13 @@ const behaviorOff = computed(() => riskOff.value || !(props.draft.riskBehaviorEn
 const honeypotOff = computed(() => !(props.draft.honeypotEnabled ?? false))
 // 蜜罐的记分与封禁同时依赖蜜罐开关和风控总开关
 const honeypotRiskOff = computed(() => honeypotOff.value || riskOff.value)
+
+// SM2 信封是否真正可用：服务端未下发公钥时，即使开关打开也不会生效。
+// 公钥在 /auth/config 时写入内存闭包，此处读取用于展示状态提示。
+const sm2KeyReady = computed(() => {
+  void props.draft
+  return !!getSecurityConfig().sm2PublicKey
+})
 </script>
 
 <style scoped>

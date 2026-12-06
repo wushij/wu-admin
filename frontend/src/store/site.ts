@@ -9,6 +9,16 @@ export const useSiteStore = defineStore('site', () => {
   const disableDevtool = ref(false)
   const aiAssistantEnabled = ref(true)
   const configLoaded = ref(false)
+
+  /**
+   * 国密运行时状态（由服务端配置文件决定，页面只读展示）。
+   *
+   * <p>这三项的真实开关在服务器环境变量 app.security.crypto.*，
+   * 管理后台无法修改，只负责如实显示，避免出现「配置已开启但页面显示关闭」的误导。</p>
+   */
+  const dbEncryptEnabled = ref(false)
+  const blindIndexEnabled = ref(false)
+  const sm2KeyVersion = ref(1)
   const siteConfig = ref<{
     platformName?: string
     platformSubtitle?: string
@@ -57,6 +67,11 @@ export const useSiteStore = defineStore('site', () => {
           sm2EncryptEnabled,
           sm2PublicKey,
         })
+
+        // 国密运行时状态：如实反映服务端配置文件中的真实值
+        dbEncryptEnabled.value = data?.security?.dbEncryptEnabled === true
+        blindIndexEnabled.value = data?.security?.blindIndexEnabled === true
+        sm2KeyVersion.value = Number(data?.security?.sm2KeyVersion) || 1
       } catch {
         disableDevtool.value = false
         aiAssistantEnabled.value = true
@@ -82,6 +97,9 @@ export const useSiteStore = defineStore('site', () => {
     aiAssistantEnabled,
     configLoaded,
     siteConfig,
+    dbEncryptEnabled,
+    blindIndexEnabled,
+    sm2KeyVersion,
     loadConfig,
     ensureConfigLoaded,
     setDisableDevtool,

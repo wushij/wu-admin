@@ -62,6 +62,8 @@ class ProfileServiceImplTest extends MybatisLambdaTestBase {
     private ProfileSmsPasswordService profileSmsPasswordService;
     @Mock
     private ProfileSmsMobileBindService profileSmsMobileBindService;
+    @Mock
+    private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
 
     @InjectMocks
     private ProfileServiceImpl profileService;

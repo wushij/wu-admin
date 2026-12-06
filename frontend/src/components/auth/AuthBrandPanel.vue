@@ -3,7 +3,17 @@
     <div class="auth-brand__inner">
       <div class="auth-brand__visual">
         <div class="auth-brand__earth3d" role="img" :aria-label="`3D 地球 · ${title}`">
-          <Earth3D transparent :show-stars="false" />
+          <!--
+            地球是纯装饰视觉，不能阻塞登录表单与验证码渲染。
+            这里用异步组件把它从首屏主包里拆出去：登录框立刻出现，
+            three.js 在后台下载完成后再淡入。加载失败也不影响登录。
+          -->
+          <Suspense>
+            <Earth3DAsync v-if="earthVisible" transparent :show-stars="false" />
+            <template #fallback>
+              <div class="earth-placeholder" aria-hidden="true"></div>
+            </template>
+          </Suspense>
         </div>
       </div>
       <h1 class="auth-brand__title">{{ title }}</h1>
@@ -13,12 +23,48 @@
 </template>
 
 <script setup lang="ts">
-import Earth3D from '@/components/earth/Earth3D.vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 
 defineProps<{
   title: string
   tagline: string
 }>()
+
+/**
+ * 异步加载地球组件。
+ *
+ * <p>three.js 及其后处理模块体积较大，在弱网或小带宽服务器上会占用数秒。
+ * 登录页的核心任务是「让用户尽快看到并操作表单」，因此把地球降级为
+ * 非阻塞的可选视觉，单独拆包并延迟挂载。</p>
+ */
+const Earth3DAsync = defineAsyncComponent({
+  loader: () => import('@/components/earth/Earth3D.vue'),
+  // 加载失败时不弹错，静默保留占位（地球只是装饰，缺了不影响登录）
+  onError: (_error, _retry, fail) => fail(),
+})
+
+const earthVisible = ref(false)
+let mountTimer: ReturnType<typeof setTimeout> | undefined
+
+onMounted(() => {
+  // 延后到首屏关键内容绘制之后再挂载，避免与登录表单争抢主线程与带宽。
+  // 使用 requestIdleCallback（不支持时退回 setTimeout），确保不阻塞首次渲染。
+  const start = () => {
+    earthVisible.value = true
+  }
+  const ric = (window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+  }).requestIdleCallback
+  if (typeof ric === 'function') {
+    ric(start, { timeout: 1200 })
+  } else {
+    mountTimer = setTimeout(start, 600)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (mountTimer) clearTimeout(mountTimer)
+})
 </script>
 
 <style scoped>
@@ -62,6 +108,22 @@ defineProps<{
   flex-shrink: 0;
   background: transparent;
   pointer-events: auto;
+}
+
+/*
+ * 地球加载占位：一个极淡的同心圆光环，尺寸与真实地球一致，
+ * 保证 three.js 到位前后不发生布局跳动，也不会让用户看到空白。
+ */
+.earth-placeholder {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.1) 0%, transparent 62%),
+    radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.05) 0%, transparent 72%);
+  box-shadow:
+    inset 0 0 0 1px rgba(125, 211, 252, 0.12),
+    0 0 60px rgba(56, 189, 248, 0.08);
 }
 
 .auth-brand__title {

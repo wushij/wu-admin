@@ -221,7 +221,8 @@ export const themePresetList: ThemePresetMeta[] = [
   },
 ]
 
-export const DEFAULT_THEME_ID = 'swiss-editorial'
+/** 系统默认主题：无本地主题记录（首次访问、换浏览器、无痕窗口）时使用 */
+export const DEFAULT_THEME_ID = 'nordic-slate'
 
 type PresetOverrides = Partial<ThemeConfig>
 

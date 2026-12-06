@@ -48,6 +48,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -73,6 +74,8 @@ public class AuthServiceImpl implements AuthService {
     @Resource private SliderCaptchaService sliderCaptchaService;
     @Resource private EmailCodeService emailCodeService;
     @Resource private com.admin.server.framework.security.core.service.VerificationCodeGuard verificationCodeGuard;
+    @Resource private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
+    @Resource private com.admin.server.framework.security.core.crypto.Sm3PasswordEncoder sm3PasswordEncoder;
     @Resource private org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
 
     private static final String CAPTCHA_KEY = "captcha:";
@@ -80,10 +83,6 @@ public class AuthServiceImpl implements AuthService {
     private static final String SMS_LIMIT_KEY = "sms:limit:";
     private static final String SMS_DAILY_PHONE_KEY = "sms:daily:phone:";
     private static final String SMS_DAILY_IP_KEY = "sms:daily:ip:";
-    /** BCrypt 哈希格式：$2a$/$2b$/$2y$ + 成本因子 + 53 位密文 */
-    private static final Pattern BCRYPT_HASH_PATTERN =
-            Pattern.compile("^\\$2[aby]\\$\\d{2}\\$[./0-9A-Za-z]{53}$");
-
     @Override
     public Map<String, Object> generateCaptcha(String scene, String clientIp) {
         boolean captchaEnabled = "register".equalsIgnoreCase(scene)
@@ -151,10 +150,10 @@ public class AuthServiceImpl implements AuthService {
         }
         String plainPassword = resolvePassword(reqVO.getPassword());
         String storedPassword = user.getPassword();
-        // 数据库密码必须是 BCrypt 哈希：非哈希值（明文/MD5/加密串）会让 Spring 只打印
-        // "Encoded password does not look like BCrypt" 这种难以定位的警告，这里提前给出明确诊断
-        if (storedPassword == null || !BCRYPT_HASH_PATTERN.matcher(storedPassword).matches()) {
-            log.error("账号 [{}] 的密码字段不是合法的 BCrypt 哈希（长度={}），请通过管理后台重置密码或执行密码重置 SQL",
+        // 数据库密码必须是受支持的哈希格式（SM3-KDF 或存量 BCrypt）：
+        // 明文 / MD5 / 其它无法识别的格式会让后续校验静默失败且难以定位，这里提前给出明确诊断
+        if (storedPassword == null || !sm3PasswordEncoder.isSupportedFormat(storedPassword)) {
+            log.error("账号 [{}] 的密码字段不是受支持的哈希格式（长度={}），请通过管理后台重置密码",
                     username, storedPassword == null ? 0 : storedPassword.length());
             loginLockService.recordLoginFailure(username, clientIp);
             recordLoginLog(user.getId(), username, 1, "密码格式非法，需要重置", clientIp, userAgent);
@@ -165,6 +164,9 @@ public class AuthServiceImpl implements AuthService {
             recordLoginLog(user.getId(), username, 1, "密码错误", clientIp, userAgent);
             throw new BusinessException(400, "账号或密码错误");
         }
+        // 静默升级：存量 BCrypt 哈希在本次登录成功后重算为 SM3-KDF 并回写。
+        // 升级失败不能影响登录本身，因此单独捕获异常，仅记录日志。
+        upgradePasswordIfNeeded(user, plainPassword, storedPassword);
         String statusErr = checkUserLoginStatus(user);
         if (statusErr != null) {
             recordLoginLog(user.getId(), username, 1, statusErr, clientIp, userAgent);
@@ -575,10 +577,16 @@ public class AuthServiceImpl implements AuthService {
 
     private UserDO findUserByMobile(String phone) {
         if (!StringUtils.hasText(phone)) return null;
+        // 手机号在库中是 SM4-GCM 随机化密文，同一号码每次加密结果不同，无法用等值匹配。
+        // 因此改为按盲索引列精确查询（HMAC-SM3 确定性哈希），并兼容轮换期的历史密钥哈希。
+        List<String> candidates = blindIndexService.generateCandidates(phone);
+        if (candidates.isEmpty()) {
+            return null;
+        }
         return userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
-                .eq(UserDO::getMobile, phone.trim())
+                .in(UserDO::getMobileHash, candidates)
                 .select(UserDO::getId, UserDO::getUsername, UserDO::getNickname,
-                        UserDO::getPassword, UserDO::getMobile, UserDO::getStatus));
+                        UserDO::getPassword, UserDO::getMobile, UserDO::getMobileHash, UserDO::getStatus));
     }
 
     private String validateRegisterCaptcha(String uuid, String code, String clientIp) {
@@ -688,10 +696,56 @@ public class AuthServiceImpl implements AuthService {
         user.setNickname(reqVO.getNickname() != null ? reqVO.getNickname() : username);
         user.setStatus(systemConfigHelper.isRegisterNeedAudit() ? 2 : 1);
         userMapper.updateById(user);
+        // 恢复同名账号时，原手机号/邮箱可能已因删除流程被置空盲索引，
+        // 或已被其他在用账号占用（uk_mobile_hash 唯一键会直接拒绝恢复）。
+        // 这是重新注册而非「找回旧资料」，因此旧号码无法保留时清空，
+        // 避免用户因历史数据无法注册成功。
+        resetBlindIndexAfterRestore(user);
         assignRegisterDefaultRole(user);
         if (systemConfigHelper.isRegisterNeedAudit()) {
             registerApprovalService.createOnRegister(user);
         }
+    }
+
+    /**
+     * 恢复同名账号后重建盲索引。
+     *
+     * <p>若原号码/邮箱已被其他在用账号占用，清空该字段的明文与盲索引，
+     * 让用户注册后自行重新绑定，而不是让注册整体失败。</p>
+     */
+    private void resetBlindIndexAfterRestore(UserDO user) {
+        String mobile = user.getMobile();
+        String email = user.getEmail();
+        String mobileHash = mobile != null && !mobile.isBlank() ? blindIndexService.generate(mobile) : null;
+        String emailHash = email != null && !email.isBlank() ? blindIndexService.generate(email) : null;
+
+        if (mobileHash != null && isBlindIndexOccupied(UserDO::getMobileHash, mobileHash, user.getId())) {
+            user.setMobile(null);
+            mobileHash = null;
+        }
+        if (emailHash != null && isBlindIndexOccupied(UserDO::getEmailHash, emailHash, user.getId())) {
+            user.setEmail(null);
+            emailHash = null;
+        }
+        user.setMobileHash(mobileHash);
+        user.setEmailHash(emailHash);
+        // 清空明文必须走 UpdateWrapper：updateById 的 NOT_NULL 策略会跳过 null
+        userMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserDO>()
+                .eq(UserDO::getId, user.getId())
+                .set(UserDO::getMobile, user.getMobile())
+                .set(UserDO::getEmail, user.getEmail())
+                .set(UserDO::getMobileHash, mobileHash)
+                .set(UserDO::getEmailHash, emailHash));
+    }
+
+    /** 判断盲索引是否已被其他未删除账号占用 */
+    private boolean isBlindIndexOccupied(
+            com.baomidou.mybatisplus.core.toolkit.support.SFunction<UserDO, String> column,
+            String hash, Long selfId) {
+        return userMapper.selectCount(new LambdaQueryWrapper<UserDO>()
+                .eq(column, hash)
+                .eq(UserDO::getDeleted, 0)
+                .ne(UserDO::getId, selfId)) > 0;
     }
 
     private void assignRegisterDefaultRole(UserDO user) {
@@ -705,11 +759,27 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
+    /**
+     * 按邮箱查找用户。
+     *
+     * <p>邮箱在库中是 SM4-GCM 随机化密文，同一邮箱每次加密结果不同，
+     * 无法用 {@code eq(email)} 做等值匹配（否则永远返回 null，
+     * 导致邮箱验证码登录、邮箱发码全部失效）。
+     * 这里与 {@link #findUserByMobile(String)} 保持一致，改走盲索引列精确查询，
+     * 并兼容密钥轮换期的历史密钥哈希。</p>
+     */
     private UserDO findUserByEmail(String email) {
-        if (StringUtils.hasText(email)) {
-            return userMapper.selectOne(new LambdaQueryWrapper<UserDO>().eq(UserDO::getEmail, email.trim()));
+        if (!StringUtils.hasText(email)) {
+            return null;
         }
-        return null;
+        List<String> candidates = blindIndexService.generateCandidates(email);
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        return userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
+                .in(UserDO::getEmailHash, candidates)
+                .select(UserDO::getId, UserDO::getUsername, UserDO::getNickname,
+                        UserDO::getPassword, UserDO::getEmail, UserDO::getEmailHash, UserDO::getStatus));
     }
 
     private void validatePasswordComplexity(String password, int minPwdLen) {
@@ -735,5 +805,31 @@ public class AuthServiceImpl implements AuthService {
         // 私钥由 SystemConfigHelper 统一托管：显式配置优先，否则使用运行时生成的共享密钥对
         String priKey = systemConfigHelper.getSm2PrivateKey();
         return Sm2Util.decryptPasswordIfEncrypted(priKey, rawPassword);
+    }
+
+    /**
+     * 存量口令静默升级：把 BCrypt 哈希重算为 SM3-KDF 并回写。
+     *
+     * <p>只在登录校验已通过后调用，因此明文口令是可信的。
+     * 升级失败（例如数据库瞬时不可用）不影响本次登录，
+     * 用户下次登录时会再次尝试，直到升级完成。</p>
+     *
+     * @param user 已通过校验的用户
+     * @param plainPassword 明文口令
+     * @param storedPassword 数据库当前存储的哈希
+     */
+    private void upgradePasswordIfNeeded(UserDO user, String plainPassword, String storedPassword) {
+        if (!sm3PasswordEncoder.isNeedUpgrade(storedPassword)) {
+            return;
+        }
+        try {
+            UserDO update = new UserDO();
+            update.setId(user.getId());
+            update.setPassword(sm3PasswordEncoder.encode(plainPassword));
+            userMapper.updateById(update);
+            log.info("账号 [{}] 的口令哈希已从 BCrypt 静默升级为 SM3-KDF", user.getUsername());
+        } catch (Exception e) {
+            log.warn("账号 [{}] 的口令哈希升级失败，下次登录将重试: {}", user.getUsername(), e.getMessage());
+        }
     }
 }

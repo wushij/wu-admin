@@ -6,6 +6,15 @@ import { isApiSuccessCode } from './api-response'
 import { getErrorMessage, markErrorToastShown, isErrorToastShown } from './axiosError'
 import { useUserStore } from '@/store/user'
 import { generateNonce, getTimestamp, encryptSm4, decryptSm4, signHmacSm3 } from '@/utils/crypto'
+import {
+  ENVELOPE_HEADER,
+  KEY_VERSION_HEADER,
+  SM2_ENVELOPE_PROTOCOL,
+  createSealedRequest,
+  decryptSealedResponse,
+  type SealedRequest,
+  type Sm2PublicKeyInfo,
+} from '@/utils/security/sm2-envelope'
 import { getSecurityConfig, getClientId, requestSessionSignKey, clearSignKeys } from '@/utils/security-config'
 
 export type { ApiResult } from '@/types/api'
@@ -124,6 +133,163 @@ type CustomAxiosRequestConfig = InternalAxiosRequestConfig & {
   _isRetrySign?: boolean
 }
 
+/** 携带模式 B 信封上下文的请求配置，供响应拦截器取响应子密钥解密 */
+type EnvelopeCarrier = CustomAxiosRequestConfig & {
+  _sm2Sealed?: SealedRequest
+}
+
+/**
+ * 需要走 SM2 数字信封（模式 B）的高危路径。
+ *
+ * <p>这些接口要么在登录前调用（无会话密钥可用），要么涉及口令/手机号/邮箱等
+ * 敏感凭据传输。模式 B 不依赖任何服务端存储的密钥，因此即使 Redis 被清空也能正常工作。</p>
+ *
+ * <p><b>路径必须与后端 Controller 的真实映射逐一对应</b>，否则该接口会静默退回模式 A，
+ * 失去「每请求一次性密钥」的保护。当前清单依据：
+ * <ul>
+ *   <li>{@code AuthController}（{@code @RequestMapping("/auth")}）</li>
+ *   <li>{@code ProfileController}（{@code @RequestMapping("/auth/profile")}）</li>
+ * </ul></p>
+ */
+const ENVELOPE_PATHS = [
+  // ---- 登录 / 注册 / 找回密码 ----
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password/reset',
+  // ---- 验证码下发（含手机号/邮箱，需防枚举与防重放）----
+  '/auth/sms-code',
+  '/auth/email-code',
+  '/auth/forgot-password/sms-code',
+  // ---- 个人资料：改密与改绑手机/邮箱 ----
+  '/auth/profile/password',
+  '/auth/profile/password/sms-reset',
+  '/auth/profile/password/email-reset',
+  '/auth/profile/mobile',
+  '/auth/profile/email',
+  // 以下四个是「绑定/改密前先发验证码」的接口，请求体同样携带手机号或邮箱。
+  // 不纳入信封会让这些请求退回会话密钥模式，失去每请求一次性密钥的保护，
+  // 与「含手机号/邮箱需防枚举」的设计意图不一致。
+  '/auth/profile/mobile/sms-code',
+  '/auth/profile/email/code',
+  '/auth/profile/password/sms-code',
+  '/auth/profile/password/email-code',
+]
+
+/**
+ * 判断当前请求是否应使用模式 B 信封。
+ *
+ * <p>只有服务端下发了公钥、请求是写方法、且路径命中高危清单时才启用。
+ * 其余请求继续走模式 A 会话密钥，避免无谓的 SM2 开销。</p>
+ */
+function shouldUseEnvelope(url?: string, method?: string): boolean {
+  if (!url) return false
+  const upperMethod = (method || 'GET').toUpperCase()
+  if (upperMethod !== 'POST' && upperMethod !== 'PUT' && upperMethod !== 'PATCH') {
+    return false
+  }
+  const path = url.split('?')[0]
+  return ENVELOPE_PATHS.some((p) => path === p || path.endsWith(p))
+}
+
+/**
+ * 构建参与签名与信封 AAD 的完整路径（去 /api 前缀 + 拼接 query + 解码）。
+ */
+function buildSignedPath(config: CustomAxiosRequestConfig): string {
+  let fullPath = config.url || ''
+  if (fullPath.startsWith('/api/')) {
+    fullPath = fullPath.substring(4)
+  } else if (!fullPath.startsWith('/')) {
+    fullPath = '/' + fullPath
+  }
+  if (config.params && typeof config.params === 'object') {
+    const queryParts: string[] = []
+    Object.entries(config.params).forEach(([key, val]) => {
+      if (val !== undefined && val !== null) {
+        queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
+      }
+    })
+    const qs = queryParts.join('&')
+    if (qs) {
+      fullPath += (fullPath.includes('?') ? '&' : '?') + qs
+    }
+  }
+  try {
+    fullPath = decodeURIComponent(fullPath)
+  } catch {
+    /* 保留原始编码 */
+  }
+  return fullPath
+}
+
+/**
+ * 尝试用模式 B 信封加密请求体。
+ *
+ * <p>任一环节失败（公钥缺失、SM2 加密异常）都返回 null，
+ * 由调用方降级到模式 A，确保登录链路不会因信封问题而完全不可用。</p>
+ */
+async function trySealWithEnvelope(
+  config: CustomAxiosRequestConfig,
+  timestamp: string,
+  nonce: string,
+): Promise<SealedRequest | null> {
+  try {
+    const keyInfo = await ensureSm2PublicKey()
+    if (!keyInfo || !keyInfo.enabled || !keyInfo.publicKey) {
+      return null
+    }
+    const plainStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
+    return createSealedRequest({
+      method: config.method || 'POST',
+      signedPath: buildSignedPath(config),
+      plainJson: plainStr,
+      publicKeyHex: keyInfo.publicKey,
+      keyVersion: keyInfo.keyVersion,
+      timestamp: Number(timestamp),
+      nonce,
+    })
+  } catch (err) {
+    console.warn('[SM2 信封] 加密失败，降级为会话密钥模式:', err)
+    return null
+  }
+}
+
+/**
+ * 完成请求签名并返回配置。
+ *
+ * <p>签名串为 {@code 方法\n路径\n时间戳\nNonce\n请求体}。
+ * 注意请求体此时可能已被加密（模式 A/B），签名对象是「实际发出的密文体」，
+ * 与后端验签口径一致。</p>
+ *
+ * @param skipBodySign 保留参数，当前签名始终基于最终 body
+ */
+function signAndReturn(
+  config: CustomAxiosRequestConfig,
+  timestamp: string,
+  nonce: string,
+  secConfig: ReturnType<typeof getSecurityConfig>,
+  _skipBodySign: boolean,
+): CustomAxiosRequestConfig {
+  const isSignEnabled = (secConfig.sm3SignEnabled || secConfig.sm2SignEnabled) && secConfig.sm3SignKey
+  if (!isSignEnabled) {
+    return config
+  }
+  let bodyStr = ''
+  if (config.data && !(config.data instanceof FormData)) {
+    bodyStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
+    bodyStr = bodyStr.trim()
+    if (bodyStr.startsWith('"') && bodyStr.endsWith('"') && bodyStr.length > 2) {
+      bodyStr = bodyStr.substring(1, bodyStr.length - 1)
+    }
+  }
+  const fullPath = buildSignedPath(config)
+  const signContent = `${config.method?.toUpperCase()}\n${fullPath}\n${timestamp}\n${nonce}\n${bodyStr}`
+  const signature = signHmacSm3(signContent, secConfig.sm3SignKey || '')
+  if (signature) {
+    config.headers['X-Signature'] = signature
+  }
+  return config
+}
+
 async function retryRequestWithNewSignKey(cfg: CustomAxiosRequestConfig): Promise<AxiosResponse> {
   cfg._isRetrySign = true
   clearSignKeys()
@@ -136,6 +302,53 @@ async function retryRequestWithNewSignKey(cfg: CustomAxiosRequestConfig): Promis
   } catch (err) {
     return Promise.reject(err)
   }
+}
+
+/**
+ * 缓存 SM2 公钥，避免每个高危请求都先拉一次公钥。
+ * 后端轮换密钥时返回 403 + X-Sm2-Key-Expired，届时清空缓存重新拉取。
+ */
+let sm2KeyCache: Sm2PublicKeyInfo | null = null
+let sm2KeyPromise: Promise<Sm2PublicKeyInfo | null> | null = null
+
+/**
+ * 获取并缓存 SM2 公钥。
+ *
+ * <p>公钥本身不敏感，可安全公开；这里用单例 Promise 防止并发重复请求。</p>
+ */
+async function ensureSm2PublicKey(): Promise<Sm2PublicKeyInfo | null> {
+  if (sm2KeyCache) {
+    return sm2KeyCache
+  }
+  if (sm2KeyPromise) {
+    return sm2KeyPromise
+  }
+  sm2KeyPromise = (async () => {
+    try {
+      // 注意：响应拦截器已把 ApiResult 解包返回，因此这里的 res 就是 { code, message, data }，
+      // 公钥对象位于 res.data。此前的 res.data?.data 会取到 undefined，
+      // 导致每次判定都拿不到公钥、静默降级为会话密钥模式（模式 A），
+      // 表现为「信封代码写了但线上从未生效」。
+      const res = await service.get('/auth/sm2-public-key')
+      const payload = res?.data
+      if (payload && payload.enabled && payload.publicKey) {
+        sm2KeyCache = payload as Sm2PublicKeyInfo
+        return sm2KeyCache
+      }
+      return null
+    } catch {
+      return null
+    } finally {
+      sm2KeyPromise = null
+    }
+  })()
+  return sm2KeyPromise
+}
+
+/** 清空公钥缓存（密钥轮换后调用） */
+export function clearSm2PublicKeyCache(): void {
+  sm2KeyCache = null
+  sm2KeyPromise = null
 }
 
 service.interceptors.request.use(
@@ -181,6 +394,24 @@ service.interceptors.request.use(
     const secConfig = getSecurityConfig()
     const isFormData = config.data instanceof FormData
 
+    // 模式 B：高危路径优先走 SM2 数字信封（每请求一次性密钥）。
+    // 未拿到公钥或加密失败时自动降级到模式 A，保证登录链路不会因信封异常而中断。
+    if (shouldUseEnvelope(config.url, config.method) && !isFormData && config.data) {
+      const sealed = await trySealWithEnvelope(config, timestamp, nonce)
+      if (sealed) {
+        config.data = sealed.cipherBody
+        config.headers[ENVELOPE_HEADER] = sealed.envelopeHex
+        config.headers[KEY_VERSION_HEADER] = String(sealed.keyVersion)
+        config.headers['X-Encrypted-Payload'] = SM2_ENVELOPE_PROTOCOL
+        config.headers['X-Encrypted'] = '1'
+        config.headers['X-Accept-Encrypted'] = '1'
+        // 缓存到 config 上，响应拦截器据此取响应子密钥解密
+        ;(config as EnvelopeCarrier)._sm2Sealed = sealed
+        // 信封已加密，跳过模式 A 的 SM4 分支
+        return signAndReturn(config, timestamp, nonce, secConfig, true)
+      }
+    }
+
     if (secConfig.sm4EncryptEnabled && secConfig.sm4Key) {
       config.headers['X-Accept-Encrypted'] = '1'
       config.headers['X-Encrypted-Payload'] = 'SM4-GCM'
@@ -191,48 +422,7 @@ service.interceptors.request.use(
       }
     }
 
-    const isSignEnabled = (secConfig.sm3SignEnabled || secConfig.sm2SignEnabled) && secConfig.sm3SignKey
-    if (isSignEnabled) {
-      let bodyStr = ''
-      if (config.data && !isFormData) {
-        bodyStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
-        bodyStr = bodyStr.trim()
-        if (bodyStr.startsWith('"') && bodyStr.endsWith('"') && bodyStr.length > 2) {
-          bodyStr = bodyStr.substring(1, bodyStr.length - 1)
-        }
-      }
-      // 提取完整的 URI (包含经过 Axios 序列化后的 params QueryString)
-      let fullPath = config.url || ''
-      if (fullPath.startsWith('/api/')) {
-        fullPath = fullPath.substring(4)
-      } else if (!fullPath.startsWith('/')) {
-        fullPath = '/' + fullPath
-      }
-      if (config.params && typeof config.params === 'object') {
-        const queryParts: string[] = []
-        Object.entries(config.params).forEach(([key, val]) => {
-          if (val !== undefined && val !== null) {
-            queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
-          }
-        })
-        const qs = queryParts.join('&')
-        if (qs) {
-          fullPath += (fullPath.includes('?') ? '&' : '?') + qs
-        }
-      }
-      try {
-        fullPath = decodeURIComponent(fullPath)
-      } catch {}
-
-      const signContent = `${config.method?.toUpperCase()}\n${fullPath}\n${timestamp}\n${nonce}\n${bodyStr}`
-      const signKey = secConfig.sm3SignKey || ''
-      const signature = signHmacSm3(signContent, signKey)
-      if (signature) {
-        config.headers['X-Signature'] = signature
-      }
-    }
-
-    return config
+    return signAndReturn(config, timestamp, nonce, secConfig, false)
   },
   (error) => {
     console.error('请求错误:', error)
@@ -245,28 +435,49 @@ service.interceptors.response.use(
     const secConfig = getSecurityConfig()
     // 仅信任后端明确声明的加密响应头，不再根据响应体形态猜测，避免把明文误判为密文
     const payloadType = response?.headers?.['x-encrypted-payload']
+    const isSm2EnvelopeResponse =
+      typeof payloadType === 'string' && payloadType.toUpperCase() === SM2_ENVELOPE_PROTOCOL
     const isEncrypted = response?.headers?.['x-encrypted'] === '1'
       || (typeof payloadType === 'string' && payloadType.toUpperCase() === 'SM4-GCM')
+      || isSm2EnvelopeResponse
+
     if (isEncrypted && typeof response.data === 'string') {
-      const { sm4Key } = secConfig
-      if (!sm4Key) {
-        // 不在这里逐条弹窗：并发请求会同时命中该分支，统一去重并只处理一次会话
-        showMessageOnce('会话安全凭据缺失，无法解密响应数据，请重新登录')
-        clearSessionAndRedirectLogin()
-        return rejectWithToast('响应数据解密失败：密钥未下发')
-      }
-      let plainJson: string
-      try {
-        plainJson = decryptSm4(response.data, sm4Key)
-      } catch (err) {
-        console.error('响应数据国密 SM4-GCM 认证解密失败:', err)
-        showMessageOnce('响应数据认证解密失败，请刷新页面后重试')
-        return rejectWithToast('响应数据认证解密失败')
-      }
-      try {
-        response.data = JSON.parse(plainJson)
-      } catch {
-        response.data = plainJson
+      // 模式 B：优先用本次请求的信封上下文解密响应
+      const sealed = (response.config as EnvelopeCarrier)?._sm2Sealed
+      if (isSm2EnvelopeResponse && sealed) {
+        try {
+          const plainJson = decryptSealedResponse(sealed, response.data)
+          try {
+            response.data = JSON.parse(plainJson)
+          } catch {
+            response.data = plainJson
+          }
+        } catch (err) {
+          console.error('响应数据 SM2-SM4-GCM 认证解密失败:', err)
+          showMessageOnce('响应数据认证解密失败，请刷新页面后重试')
+          return rejectWithToast('响应数据认证解密失败')
+        }
+      } else {
+        const { sm4Key } = secConfig
+        if (!sm4Key) {
+          // 不在这里逐条弹窗：并发请求会同时命中该分支，统一去重并只处理一次会话
+          showMessageOnce('会话安全凭据缺失，无法解密响应数据，请重新登录')
+          clearSessionAndRedirectLogin()
+          return rejectWithToast('响应数据解密失败：密钥未下发')
+        }
+        let plainJson: string
+        try {
+          plainJson = decryptSm4(response.data, sm4Key)
+        } catch (err) {
+          console.error('响应数据国密 SM4-GCM 认证解密失败:', err)
+          showMessageOnce('响应数据认证解密失败，请刷新页面后重试')
+          return rejectWithToast('响应数据认证解密失败')
+        }
+        try {
+          response.data = JSON.parse(plainJson)
+        } catch {
+          response.data = plainJson
+        }
       }
     }
 
@@ -295,6 +506,12 @@ service.interceptors.response.use(
       // 🔐 自动静默恢复：签名密钥过期时自动重新协商并发起一次重试
       if (isSignKeyExpiredMessage(text) && !cfg._isRetrySign && !cfg.url?.includes('/auth/session-sign-init')) {
         return retryRequestWithNewSignKey(cfg)
+      }
+      // SM2 密钥版本失效：清空公钥缓存，提示用户刷新后重试
+      if (response?.headers?.['x-sm2-key-expired'] === '1') {
+        clearSm2PublicKeyCache()
+        showMessageOnce(text || '安全密钥已更新，请刷新页面后重试')
+        return rejectWithToast(text || '安全密钥已更新，请刷新页面后重试')
       }
       if (!cfg?.silent403) {
         showForbiddenOnce(text || '权限不足，无法操作')
@@ -332,27 +549,50 @@ service.interceptors.response.use(
       const secConfig = getSecurityConfig()
       // 仅信任后端明确声明的加密响应头，解密失败必须显式报错（Fail-Closed）
       const payloadType = error.response.headers?.['x-encrypted-payload']
+      const isSm2EnvelopeErr =
+        typeof payloadType === 'string' && payloadType.toUpperCase() === SM2_ENVELOPE_PROTOCOL
       const isEncrypted = error.response.headers?.['x-encrypted'] === '1'
         || (typeof payloadType === 'string' && payloadType.toUpperCase() === 'SM4-GCM')
+        || isSm2EnvelopeErr
       if (isEncrypted && typeof error.response.data === 'string') {
-        const { sm4Key } = secConfig
-        if (!sm4Key) {
-          showMessageOnce('会话安全凭据缺失，无法解密响应数据，请重新登录')
-          clearSessionAndRedirectLogin()
-          return rejectWithToast('响应数据解密失败：密钥未下发')
-        }
-        let plainJson: string
-        try {
-          plainJson = decryptSm4(error.response.data, sm4Key)
-        } catch (err) {
-          console.error('错误响应国密 SM4-GCM 认证解密失败:', err)
-          showMessageOnce('响应数据认证解密失败，请刷新页面后重试')
-          return rejectWithToast('响应数据认证解密失败')
-        }
-        try {
-          error.response.data = JSON.parse(plainJson)
-        } catch {
-          error.response.data = plainJson
+        // 模式 B：错误响应同样要用本次请求的信封上下文（响应子密钥 + 响应 AAD）解密。
+        // 之前这里只处理 SM4-GCM，导致未登录时调用 /auth/sms-code 等信封接口返回
+        // 业务错误（如 400）时，会误走模式 A 分支并报「会话安全凭据缺失」，
+        // 用户看到的是「密钥未下发」这种与真实原因无关的提示。
+        const sealedErr = (error.config as EnvelopeCarrier)?._sm2Sealed
+        if (isSm2EnvelopeErr && sealedErr) {
+          try {
+            const plainJson = decryptSealedResponse(sealedErr, error.response.data)
+            try {
+              error.response.data = JSON.parse(plainJson)
+            } catch {
+              error.response.data = plainJson
+            }
+          } catch (err) {
+            console.error('错误响应 SM2-SM4-GCM 认证解密失败:', err)
+            showMessageOnce('响应数据认证解密失败，请刷新页面后重试')
+            return rejectWithToast('响应数据认证解密失败')
+          }
+        } else {
+          const { sm4Key } = secConfig
+          if (!sm4Key) {
+            showMessageOnce('会话安全凭据缺失，无法解密响应数据，请重新登录')
+            clearSessionAndRedirectLogin()
+            return rejectWithToast('响应数据解密失败：密钥未下发')
+          }
+          let plainJson: string
+          try {
+            plainJson = decryptSm4(error.response.data, sm4Key)
+          } catch (err) {
+            console.error('错误响应国密 SM4-GCM 认证解密失败:', err)
+            showMessageOnce('响应数据认证解密失败，请刷新页面后重试')
+            return rejectWithToast('响应数据认证解密失败')
+          }
+          try {
+            error.response.data = JSON.parse(plainJson)
+          } catch {
+            error.response.data = plainJson
+          }
         }
       }
 

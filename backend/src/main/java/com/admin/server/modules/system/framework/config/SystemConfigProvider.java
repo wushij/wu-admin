@@ -74,6 +74,11 @@ public class SystemConfigProvider implements DynamicConfigProvider {
     }
 
     @Override
+    public boolean isSm2EnvelopeEnabled() {
+        return systemConfigHelper.isSm2EnvelopeEnabled();
+    }
+
+    @Override
     public String getSm3SignKey() {
         return systemConfigHelper.getSm3SignKey();
     }

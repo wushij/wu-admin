@@ -40,6 +40,15 @@ export interface SecurityPublicConfig {
   sm2EncryptEnabled?: boolean
   /** 密码加密使用的 SM2 公钥（十六进制 HEX） */
   sm2PublicKey?: string
+  /**
+   * 字段级加密是否已开启（服务端配置文件 app.security.crypto.db-encrypt-enabled 控制）。
+   * 页面只读展示，不可在后台修改。
+   */
+  dbEncryptEnabled?: boolean
+  /** 盲索引密钥是否已配置（服务端配置文件控制，页面只读展示） */
+  blindIndexEnabled?: boolean
+  /** 当前活跃 SM2 公钥版本号（服务端配置文件控制） */
+  sm2KeyVersion?: number
 }
 
 export interface AiPublicConfig {
@@ -221,6 +230,14 @@ export interface SecurityConfig {
   timestampEnabled?: boolean
   /** 校验随机数，防止重放攻击 (Nonce) */
   nonceEnabled?: boolean
+  /** 是否启用 SM2 数字信封（高危接口每请求一次性密钥） */
+  sm2EnvelopeEnabled?: boolean
+  /** 是否启用数据库 PII 字段加密（服务端配置文件控制，页面只读展示真实值） */
+  dbEncryptEnabled?: boolean
+  /** 是否已配置盲索引密钥（服务端配置文件控制，页面只读展示真实值） */
+  blindIndexEnabled?: boolean
+  /** 当前活跃 SM2 公钥版本号（服务端配置文件控制） */
+  sm2KeyVersion?: number
   /** 风控总开关 */
   riskEnabled?: boolean
   /** 风险分滑动窗口（分钟），窗口外分值自动失效 */

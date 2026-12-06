@@ -67,6 +67,8 @@ class UserServiceImplTest extends MybatisLambdaTestBase {
     private DataScopeService dataScopeService;
     @Mock
     private RoleMapper roleMapper;
+    @Mock
+    private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
 
     @InjectMocks
     private UserServiceImpl userService;

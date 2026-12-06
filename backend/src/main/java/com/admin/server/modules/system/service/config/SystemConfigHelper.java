@@ -51,6 +51,14 @@ public class SystemConfigHelper {
     @Resource
     private Sm2KeyManager sm2KeyManager;
 
+    /**
+     * 配置文件中的国密密钥（app.security.crypto.*）。
+     * <p>SM2 公私钥优先从这里取，与 {@code Sm2EnvelopeService} 保持同源，
+     * 避免两个接口下发不同公钥导致登录加解密错配。</p>
+     */
+    @Resource
+    private com.admin.server.framework.security.config.SecurityCryptoProperties securityCryptoProperties;
+
     @Value("${auth.security.captcha-enabled:true}")
     private boolean defaultCaptchaEnabled;
 
@@ -442,6 +450,22 @@ public class SystemConfigHelper {
         return isSm2SignEnabled() || getGroupJson(GROUP_SECURITY).getBool("sm3SignEnabled", false);
     }
 
+    /**
+     * SM2 数字信封（模式 B）是否生效。
+     *
+     * <p>必须同时满足两点：管理员开关打开 + 服务端确实配置了 SM2 私钥。
+     * 只开开关却没有私钥时，客户端会拿到 {@code enabled=false} 的响应并自动降级到
+     * 会话密钥模式，因此这里不要求私钥存在（否则开关在未配密钥的环境下等于永久关闭，
+     * 与后台页面显示不一致）。</p>
+     *
+     * <p>该开关用于让管理员在信封链路出现兼容问题时紧急关闭：
+     * 关闭后 {@link com.admin.server.framework.security.core.filter.ApiSecurityFilter}
+     * 会拒绝 {@code X-Encrypted-Payload: SM2-SM4-GCM} 的请求，客户端随即回退模式 A。</p>
+     */
+    public boolean isSm2EnvelopeEnabled() {
+        return getGroupJson(GROUP_SECURITY).getBool("sm2EnvelopeEnabled", true);
+    }
+
     /** 时间戳校验开启状态（默认开启） */
     public boolean isTimestampEnabled() {
         return getGroupJson(GROUP_SECURITY).getBool("timestampEnabled", true);
@@ -568,22 +592,49 @@ public class SystemConfigHelper {
 
     /**
      * 获取 SM2 椭圆公钥（用于下发给前端进行密码加密）。
-     * <p>优先使用系统配置中显式指定的公钥；未配置时使用运行时托管的密钥对公钥，
-     * 不再回退到任何硬编码默认值。</p>
+     *
+     * <p>密钥优先级（必须与 {@link #getSm2PrivateKey()} 完全一致，
+     * 否则会出现「用 A 公钥加密、用 B 私钥解密」导致登录必然失败）：</p>
+     * <ol>
+     *   <li><b>配置文件</b> {@code app.security.crypto.sm2.public-key}：生产标准路径；</li>
+     *   <li>数据库 {@code security.sm2PublicKey}：后台手工配置的兼容路径；</li>
+     *   <li>运行时托管的密钥对：仅在前两者都未配置时兜底，用于老部署平滑过渡。</li>
+     * </ol>
      */
     public String getSm2PublicKey() {
+        // ① 优先使用配置文件持久化密钥（与信封服务同源，保证两处下发的公钥一致）
+        String configured = securityCryptoProperties.getActiveSm2PublicKey();
+        if (StrUtil.isNotBlank(configured)) {
+            return configured.trim();
+        }
+        // ② 后台手工配置
         String key = getGroupJson(GROUP_SECURITY).getStr("sm2PublicKey", "");
-        return StrUtil.isNotBlank(key) ? key.trim() : sm2KeyManager.getPublicKey();
+        if (StrUtil.isNotBlank(key)) {
+            return key.trim();
+        }
+        // ③ 运行时兜底
+        return sm2KeyManager.getPublicKey();
     }
 
     /**
      * 获取 SM2 椭圆私钥（仅存服务端，用于解密前端密文密码）。
-     * <p>优先使用系统配置中显式指定的私钥；未配置时使用运行时托管的密钥对私钥，
+     *
+     * <p>优先级与 {@link #getSm2PublicKey()} 严格对应，确保加解密使用同一对密钥。
      * 私钥不会出现在任何接口响应中。</p>
      */
     public String getSm2PrivateKey() {
+        // ① 优先使用配置文件持久化密钥
+        String configured = securityCryptoProperties.getActiveSm2PrivateKey();
+        if (StrUtil.isNotBlank(configured)) {
+            return configured.trim();
+        }
+        // ② 后台手工配置
         String key = getGroupJson(GROUP_SECURITY).getStr("sm2PrivateKey", "");
-        return StrUtil.isNotBlank(key) ? key.trim() : sm2KeyManager.getPrivateKey();
+        if (StrUtil.isNotBlank(key)) {
+            return key.trim();
+        }
+        // ③ 运行时兜底
+        return sm2KeyManager.getPrivateKey();
     }
 
     /**
@@ -880,6 +931,16 @@ public class SystemConfigHelper {
         security.put("sm4EncryptEnabled", sm4Active);
         security.put("sm2EncryptEnabled", isSm2EncryptEnabled());
         security.put("sm2PublicKey", getSm2PublicKey());
+        // SM2 数字信封开关：管理后台可切换，关闭后过滤器拒绝信封请求、客户端回退模式 A。
+        // 必须下发，否则前端配置页的开关会显示默认值而非服务端真实状态。
+        security.put("sm2EnvelopeEnabled", isSm2EnvelopeEnabled());
+
+        // 以下三项是「服务端配置文件控制、页面只读展示」的运行时真实状态。
+        // 管理后台把它们显示成开关，但开关本体在服务器环境变量里，
+        // 因此这里如实下发，让页面能反映真实值而不是写死的假状态。
+        security.put("dbEncryptEnabled", securityCryptoProperties.isDbEncryptEnabled());
+        security.put("blindIndexEnabled", StrUtil.isNotBlank(securityCryptoProperties.resolveSearchIndexKeyQuietly()));
+        security.put("sm2KeyVersion", securityCryptoProperties.getSm2().getKeyVersion());
         // 严禁输出：sm4Key / sm3SignKey / sm2PrivateKey 等任何私钥或对称会话材料
 
         result.put("security", security);

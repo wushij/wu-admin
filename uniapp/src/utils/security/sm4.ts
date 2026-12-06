@@ -431,6 +431,11 @@ export function generateRandomBytes(length: number): Uint8Array {
 /**
  * 将密钥材料统一解析为严格 16 字节 Uint8Array
  * 支持：32 位十六进制字符串（session-sign-init 协商下发）、16 字符字符串、Uint8Array
+ *
+ * 严禁对密钥做 trim：密钥材料是二进制字节的 Latin-1 载体，不是用户输入文本。
+ * Latin-1 下每个字符恰好编码为 1 字节，字节值可能落在 0x09-0x0D、0x20、0xA0
+ * 等空白字符区间，一旦调用 String.trim() 就会被削短为 15 字节，
+ * 导致约 5% 的随机密钥直接抛异常（表现为「加密偶发失败」）。
  */
 export function resolveKeyBytes(key: string | Uint8Array): Uint8Array {
   if (key instanceof Uint8Array) {
@@ -439,23 +444,27 @@ export function resolveKeyBytes(key: string | Uint8Array): Uint8Array {
     }
     return key
   }
-  const trimmed = (key || '').trim()
-  if (trimmed.length === 32 && /^[0-9a-fA-F]{32}$/.test(trimmed)) {
+  // 不做 trim：见上方注释，密钥可能以空白字节开头或结尾
+  const raw = key || ''
+  if (raw.length === 0) {
+    throw new Error('国密 SM4 密钥不能为空')
+  }
+  if (raw.length === 32 && /^[0-9a-fA-F]{32}$/.test(raw)) {
     const bytes = new Uint8Array(16)
     for (let i = 0; i < 16; i++) {
-      bytes[i] = parseInt(trimmed.substring(i * 2, i * 2 + 2), 16)
+      bytes[i] = parseInt(raw.substring(i * 2, i * 2 + 2), 16)
     }
     return bytes
   }
-  const latin1 = stringToLatin1Bytes(trimmed)
+  const latin1 = stringToLatin1Bytes(raw)
   if (latin1.length === 16) {
     return latin1
   }
-  const utf8 = stringToUtf8Bytes(trimmed)
+  const utf8 = stringToUtf8Bytes(raw)
   if (utf8.length === 16) {
     return utf8
   }
-  throw new Error(`无法将提供的密钥转换为有效的 16 字节 SM4 密钥 (Hex 长度: ${trimmed.length})`)
+  throw new Error(`无法将提供的密钥转换为有效的 16 字节 SM4 密钥 (解码长度: ${latin1.length})`)
 }
 
 // ==========================================

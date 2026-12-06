@@ -1,6 +1,7 @@
 package com.admin.server.modules.system.dal.dataobject.user;
 
 import com.admin.server.common.mybatis.BaseEntity;
+import com.admin.server.framework.security.core.crypto.Sm4TypeHandler;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -8,16 +9,40 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import java.util.Set;
 
+/**
+ * 用户表 DO。
+ *
+ * <p><b>关于 {@code autoResultMap = true}：</b>只有开启后，MyBatis-Plus 才会在查询时
+ * 应用 {@code @TableField(typeHandler = ...)} 指定的处理器，把数据库中的密文还原为明文。
+ * 未开启时查询结果会直接返回密文字符串。</p>
+ *
+ * <p><b>关于 PII 字段：</b>{@code mobile} / {@code email} 使用 SM4-GCM 透明加密存储；
+ * 同时各自带一个 {@code *_hash} 盲索引列，用于在密文状态下仍能精确检索。
+ * 盲索引列由业务层写入（见 {@code BlindIndexService}），不参与自动加解密。</p>
+ */
 @Data
 @EqualsAndHashCode(callSuper = true)
-@TableName("sys_user")
+@TableName(value = "sys_user", autoResultMap = true)
 public class UserDO extends BaseEntity {
     private String username;
     @JsonIgnore
     private String password;
     private String nickname;
+
+    /** 手机号（SM4-GCM 加密存储） */
+    @TableField(typeHandler = Sm4TypeHandler.class)
     private String mobile;
+
+    /** 手机号盲索引（HMAC-SM3，用于密文状态下的精确检索） */
+    private String mobileHash;
+
+    /** 邮箱（SM4-GCM 加密存储） */
+    @TableField(typeHandler = Sm4TypeHandler.class)
     private String email;
+
+    /** 邮箱盲索引（HMAC-SM3，用于密文状态下的精确检索） */
+    private String emailHash;
+
     private String avatar;
     private Integer status;
     private Long deptId;

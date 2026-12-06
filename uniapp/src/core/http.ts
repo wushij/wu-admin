@@ -14,6 +14,180 @@ import { resolveApiBaseUrl } from '@/core/api-base'
 import { hasActiveAuthToastHost, showAuthToast } from '@/composables/auth/useAuthToast'
 import { generateNonce, getTimestamp, encryptSm4, decryptSm4, signHmacSm3 } from '@/utils/security/crypto'
 import { getSecurityConfig, getClientId, requestSessionSignKey, clearSignKeys } from '@/utils/security/security-config'
+import {
+  ENVELOPE_HEADER,
+  KEY_VERSION_HEADER,
+  SM2_ENVELOPE_PROTOCOL,
+  createSealedRequest,
+  decryptSealedResponse,
+  type SealedRequest,
+  type Sm2PublicKeyInfo,
+} from '@/utils/security/sm2-envelope'
+
+/** 携带模式 B 信封上下文的请求配置 */
+type EnvelopeCarrier = Record<string, unknown> & { _sm2Sealed?: SealedRequest }
+
+/**
+ * 需要走 SM2 数字信封的高危路径（与 PC 端保持一致）。
+ *
+ * 路径必须与后端 Controller 真实映射逐一对应，否则该接口会静默退回模式 A，
+ * 失去「每请求一次性密钥」的保护。
+ */
+const ENVELOPE_PATHS = [
+  // ---- 登录 / 注册 / 找回密码 ----
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password/reset',
+  // ---- 验证码下发（含手机号/邮箱，需防枚举与防重放）----
+  '/auth/sms-code',
+  '/auth/email-code',
+  '/auth/forgot-password/sms-code',
+  // ---- 个人资料：改密与改绑手机/邮箱 ----
+  '/auth/profile/password',
+  '/auth/profile/password/sms-reset',
+  '/auth/profile/password/email-reset',
+  '/auth/profile/mobile',
+  '/auth/profile/email',
+  // 绑定/改密前先发验证码的接口，请求体同样携带手机号或邮箱，
+  // 与 PC 端保持一致，避免退回会话密钥模式失去每请求一次性密钥保护。
+  '/auth/profile/mobile/sms-code',
+  '/auth/profile/email/code',
+  '/auth/profile/password/sms-code',
+  '/auth/profile/password/email-code',
+]
+
+/** 判断是否应使用模式 B 信封 */
+function shouldUseEnvelope(url?: string, method?: string): boolean {
+  if (!url) return false
+  const upperMethod = (method || 'GET').toUpperCase()
+  if (upperMethod !== 'POST' && upperMethod !== 'PUT' && upperMethod !== 'PATCH') {
+    return false
+  }
+  const path = url.split('?')[0]
+  return ENVELOPE_PATHS.some((p) => path === p || path.endsWith(p))
+}
+
+/** 构建参与签名与信封 AAD 的完整路径 */
+function buildSignedPath(config: any): string {
+  let fullPath = config.url || ''
+  if (fullPath.startsWith('/api/')) {
+    fullPath = fullPath.substring(4)
+  } else if (!fullPath.startsWith('/')) {
+    fullPath = '/' + fullPath
+  }
+  if (config.params && typeof config.params === 'object') {
+    const queryParts: string[] = []
+    Object.entries(config.params).forEach(([key, val]) => {
+      if (val !== undefined && val !== null) {
+        queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
+      }
+    })
+    const qs = queryParts.join('&')
+    if (qs) {
+      fullPath += (fullPath.includes('?') ? '&' : '?') + qs
+    }
+  }
+  try {
+    fullPath = decodeURIComponent(fullPath)
+  } catch {
+    /* 保留原始编码 */
+  }
+  return fullPath
+}
+
+/** SM2 公钥缓存与单例请求 */
+let sm2KeyCache: Sm2PublicKeyInfo | null = null
+let sm2KeyPromise: Promise<Sm2PublicKeyInfo | null> | null = null
+
+/**
+ * 获取并缓存 SM2 公钥（公钥不敏感，可公开）。
+ */
+async function ensureSm2PublicKey(): Promise<Sm2PublicKeyInfo | null> {
+  if (sm2KeyCache) {
+    return sm2KeyCache
+  }
+  if (sm2KeyPromise) {
+    return sm2KeyPromise
+  }
+  sm2KeyPromise = (async () => {
+    try {
+      const res: any = await http.get('/auth/sm2-public-key', { skipAuth: true, skipEncrypt: true } as any)
+      const payload = res?.data ?? res
+      if (payload && payload.enabled) {
+        sm2KeyCache = payload as Sm2PublicKeyInfo
+        return sm2KeyCache
+      }
+      return null
+    } catch {
+      return null
+    } finally {
+      sm2KeyPromise = null
+    }
+  })()
+  return sm2KeyPromise
+}
+
+/** 清空公钥缓存（密钥轮换后调用） */
+export function clearSm2PublicKeyCache(): void {
+  sm2KeyCache = null
+  sm2KeyPromise = null
+}
+
+/**
+ * 尝试用模式 B 信封加密请求体，失败返回 null 由调用方降级。
+ */
+async function trySealWithEnvelope(
+  config: any,
+  timestamp: string,
+  nonce: string,
+): Promise<SealedRequest | null> {
+  try {
+    const keyInfo = await ensureSm2PublicKey()
+    if (!keyInfo || !keyInfo.enabled || !keyInfo.publicKey) {
+      return null
+    }
+    const plainStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
+    return createSealedRequest({
+      method: config.method || 'POST',
+      signedPath: buildSignedPath(config),
+      plainJson: plainStr,
+      publicKeyHex: keyInfo.publicKey,
+      keyVersion: keyInfo.keyVersion,
+      timestamp: Number(timestamp),
+      nonce,
+    })
+  } catch (err) {
+    console.warn('[SM2 信封] 移动端加密失败，降级为会话密钥模式:', err)
+    return null
+  }
+}
+
+/**
+ * 为请求附加 HMAC-SM3 签名。
+ *
+ * <p>签名对象是「最终发出的请求体」——模式 B/A 加密后即为密文体，
+ * 与后端验签口径保持一致。</p>
+ */
+function applySignature(config: any, timestamp: string, nonce: string, secConfig: any): void {
+  if (!secConfig.sm3SignKey) {
+    return
+  }
+  const isFormData = typeof FormData !== 'undefined' && config.data instanceof FormData
+  let bodyStr = ''
+  if (config.data && !isFormData) {
+    bodyStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
+    bodyStr = bodyStr.trim()
+    if (bodyStr.startsWith('"') && bodyStr.endsWith('"') && bodyStr.length > 2) {
+      bodyStr = bodyStr.substring(1, bodyStr.length - 1)
+    }
+  }
+  const fullPath = buildSignedPath(config)
+  const signContent = `${(config.method || 'GET').toUpperCase()}\n${fullPath}\n${timestamp}\n${nonce}\n${bodyStr}`
+  const signature = signHmacSm3(signContent, secConfig.sm3SignKey || '')
+  if (signature) {
+    config.header['X-Signature'] = signature
+  }
+}
 
 function isSignKeyExpiredMessage(text?: string): boolean {
   if (!text) return false
@@ -177,6 +351,23 @@ http.interceptors.request.use(
     const secConfig = getSecurityConfig()
     const isFormData = typeof FormData !== 'undefined' && config.data instanceof FormData
 
+    // 模式 B：高危路径优先走 SM2 数字信封（每请求一次性密钥）。
+    // 未拿到公钥或加密失败时降级到模式 A 会话密钥，保证登录链路不会中断。
+    if (shouldUseEnvelope(config.url, config.method) && !isFormData && config.data && !customCfg.skipEncrypt) {
+      const sealed = await trySealWithEnvelope(config, timestamp, nonce)
+      if (sealed) {
+        config.data = sealed.cipherBody as any
+        config.header[ENVELOPE_HEADER] = sealed.envelopeHex
+        config.header[KEY_VERSION_HEADER] = String(sealed.keyVersion)
+        config.header['X-Encrypted-Payload'] = SM2_ENVELOPE_PROTOCOL
+        config.header['X-Encrypted'] = '1'
+        config.header['X-Accept-Encrypted'] = '1'
+        ;(config as unknown as EnvelopeCarrier)._sm2Sealed = sealed
+        applySignature(config, timestamp, nonce, secConfig)
+        return config
+      }
+    }
+
     if (secConfig.sm4Key && !customCfg.skipEncrypt) {
       config.header['X-Accept-Encrypted'] = '1'
       if (config.data && !isFormData) {
@@ -187,44 +378,7 @@ http.interceptors.request.use(
       }
     }
 
-    if (secConfig.sm3SignKey) {
-      let bodyStr = ''
-      if (config.data && !isFormData) {
-        bodyStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
-        bodyStr = bodyStr.trim()
-        if (bodyStr.startsWith('"') && bodyStr.endsWith('"') && bodyStr.length > 2) {
-          bodyStr = bodyStr.substring(1, bodyStr.length - 1)
-        }
-      }
-      let fullPath = config.url || ''
-      if (fullPath.startsWith('/api/')) {
-        fullPath = fullPath.substring(4)
-      } else if (!fullPath.startsWith('/')) {
-        fullPath = '/' + fullPath
-      }
-      if (config.params && typeof config.params === 'object') {
-        const queryParts: string[] = []
-        Object.entries(config.params).forEach(([key, val]) => {
-          if (val !== undefined && val !== null) {
-            queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
-          }
-        })
-        const qs = queryParts.join('&')
-        if (qs) {
-          fullPath += (fullPath.includes('?') ? '&' : '?') + qs
-        }
-      }
-      try {
-        fullPath = decodeURIComponent(fullPath)
-      } catch {}
-
-      const signContent = `${(config.method || 'GET').toUpperCase()}\n${fullPath}\n${timestamp}\n${nonce}\n${bodyStr}`
-      const signKey = secConfig.sm3SignKey || ''
-      const signature = signHmacSm3(signContent, signKey)
-      if (signature) {
-        config.header['X-Signature'] = signature
-      }
-    }
+    applySignature(config, timestamp, nonce, secConfig)
 
     return config
   },
@@ -237,27 +391,48 @@ http.interceptors.response.use(
     const secConfig = getSecurityConfig()
     // 仅信任后端明确声明的加密响应头，不再根据响应体形态猜测
     const payloadType = response?.header?.['x-encrypted-payload'] ?? response?.header?.['X-Encrypted-Payload']
+    const isSm2EnvelopeResponse =
+      typeof payloadType === 'string' && payloadType.toUpperCase() === SM2_ENVELOPE_PROTOCOL
     const isEncrypted = response?.header?.['x-encrypted'] === '1'
       || response?.header?.['X-Encrypted'] === '1'
       || (typeof payloadType === 'string' && payloadType.toUpperCase() === 'SM4-GCM')
+      || isSm2EnvelopeResponse
+
     if (isEncrypted && typeof response.data === 'string') {
-      const { sm4Key } = secConfig
-      if (!sm4Key) {
-        showToastOnce('会话安全凭据缺失，请重新登录')
-        return Promise.reject(new Error('响应数据解密失败：密钥未下发'))
-      }
-      let plainJson: string
-      try {
-        plainJson = decryptSm4(response.data, sm4Key)
-      } catch (err) {
-        console.error('响应数据国密 SM4-GCM 认证解密失败:', err)
-        showToastOnce('响应数据认证解密失败')
-        return Promise.reject(new Error('响应数据认证解密失败'))
-      }
-      try {
-        response.data = JSON.parse(plainJson)
-      } catch {
-        response.data = plainJson
+      // 模式 B：优先用本次请求的信封上下文解密响应
+      const sealed = (response.config as unknown as EnvelopeCarrier)?._sm2Sealed
+      if (isSm2EnvelopeResponse && sealed) {
+        try {
+          const plainJson = decryptSealedResponse(sealed, response.data)
+          try {
+            response.data = JSON.parse(plainJson)
+          } catch {
+            response.data = plainJson
+          }
+        } catch (err) {
+          console.error('响应数据 SM2-SM4-GCM 认证解密失败:', err)
+          showToastOnce('响应数据认证解密失败')
+          return Promise.reject(new Error('响应数据认证解密失败'))
+        }
+      } else {
+        const { sm4Key } = secConfig
+        if (!sm4Key) {
+          showToastOnce('会话安全凭据缺失，请重新登录')
+          return Promise.reject(new Error('响应数据解密失败：密钥未下发'))
+        }
+        let plainJson: string
+        try {
+          plainJson = decryptSm4(response.data, sm4Key)
+        } catch (err) {
+          console.error('响应数据国密 SM4-GCM 认证解密失败:', err)
+          showToastOnce('响应数据认证解密失败')
+          return Promise.reject(new Error('响应数据认证解密失败'))
+        }
+        try {
+          response.data = JSON.parse(plainJson)
+        } catch {
+          response.data = plainJson
+        }
       }
     }
 
@@ -344,36 +519,65 @@ http.interceptors.response.use(
 
     // 仅信任后端明确声明的加密响应头，解密失败必须显式报错（Fail-Closed）
     const payloadType = header?.['x-encrypted-payload'] ?? header?.['X-Encrypted-Payload']
+    const isSm2EnvelopeErr =
+      typeof payloadType === 'string' && payloadType.toUpperCase() === SM2_ENVELOPE_PROTOCOL
     const isEncrypted = Boolean(
       header?.['x-encrypted'] === '1'
       || header?.['X-Encrypted'] === '1'
-      || (typeof payloadType === 'string' && payloadType.toUpperCase() === 'SM4-GCM'),
+      || (typeof payloadType === 'string' && payloadType.toUpperCase() === 'SM4-GCM')
+      || isSm2EnvelopeErr,
     )
     const encryptedData = resp?.data ?? error?.data
     if (isEncrypted && typeof encryptedData === 'string') {
-      const { sm4Key } = secConfig
-      if (!sm4Key) {
-        showToastOnce('会话安全凭据缺失，请重新登录')
-        return Promise.reject(new Error('响应数据解密失败：密钥未下发'))
+      // 模式 B：用本次请求的信封上下文解密错误响应
+      const sealedErr = (error?.config as unknown as EnvelopeCarrier)?._sm2Sealed
+      if (isSm2EnvelopeErr && sealedErr) {
+        try {
+          const plainJson = decryptSealedResponse(sealedErr, encryptedData)
+          let parsedData: unknown
+          try {
+            parsedData = JSON.parse(plainJson)
+          } catch {
+            parsedData = plainJson
+          }
+          if (parsedData && typeof parsedData === 'object') {
+            // 与模式 A 分支保持一致：两个位置都写，
+            // 后续取错误消息的代码可能读 error.data，也可能读 error.response.data。
+            error.data = parsedData
+            if (error?.response) {
+              error.response.data = parsedData
+            }
+          }
+        } catch (err) {
+          console.error('错误响应 SM2-SM4-GCM 认证解密失败:', err)
+          showToastOnce('响应数据认证解密失败')
+          return Promise.reject(new Error('响应数据认证解密失败'))
+        }
+      } else {
+        const { sm4Key } = secConfig
+        if (!sm4Key) {
+          showToastOnce('会话安全凭据缺失，请重新登录')
+          return Promise.reject(new Error('响应数据解密失败：密钥未下发'))
+        }
+        let plainJson: string
+        try {
+          plainJson = decryptSm4(encryptedData, sm4Key)
+        } catch (err) {
+          console.error('错误响应国密 SM4-GCM 认证解密失败:', err)
+          showToastOnce('响应数据认证解密失败')
+          return Promise.reject(new Error('响应数据认证解密失败'))
+        }
+        let parsedData: unknown
+        try {
+          parsedData = JSON.parse(plainJson)
+        } catch {
+          parsedData = plainJson
+        }
+        if (error?.response) {
+          error.response.data = parsedData
+        }
+        error.data = parsedData
       }
-      let plainJson: string
-      try {
-        plainJson = decryptSm4(encryptedData, sm4Key)
-      } catch (err) {
-        console.error('错误响应国密 SM4-GCM 认证解密失败:', err)
-        showToastOnce('响应数据认证解密失败')
-        return Promise.reject(new Error('响应数据认证解密失败'))
-      }
-      let parsedData: unknown
-      try {
-        parsedData = JSON.parse(plainJson)
-      } catch {
-        parsedData = plainJson
-      }
-      if (error?.response) {
-        error.response.data = parsedData
-      }
-      error.data = parsedData
     }
 
     const url = error?.config?.url || ''

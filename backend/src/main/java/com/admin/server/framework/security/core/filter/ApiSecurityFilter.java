@@ -5,6 +5,9 @@ import cn.hutool.crypto.SmUtil;
 import cn.hutool.crypto.digest.HMac;
 import cn.hutool.json.JSONUtil;
 import com.admin.server.common.core.CommonResult;
+import com.admin.server.framework.security.config.SecurityCryptoProperties;
+import com.admin.server.framework.security.core.Sm2EnvelopeService;
+import com.admin.server.framework.security.core.util.Sm3HmacUtil;
 import com.admin.server.framework.security.core.util.Sm4GcmUtil;
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.config.DynamicConfigProvider;
@@ -60,6 +63,12 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
     /** 会话 SM4 加密密钥 Redis 前缀（与 AuthController 中保持一致） */
     private static final String SESSION_SM4_KEY_PREFIX = "security:session-sm4:";
 
+    /** 模式 B 信封上下文在 request 中的属性名，供响应加密阶段读取 */
+    private static final String ATTR_SM2_ENVELOPE_CONTEXT = "WU_SM2_ENVELOPE_CONTEXT";
+
+    /** SM2 密钥版本失效响应头，提示客户端刷新公钥后重试 */
+    private static final String SM2_KEY_EXPIRED_HEADER = "X-Sm2-Key-Expired";
+
     /** 时间戳失败留痕的冷却键前缀与时长，避免每个失败请求都落一条安全事件 */
     private static final String TIMESTAMP_TRACE_COOLDOWN_PREFIX = "security:risk:cd:ts:";
     private static final long TIMESTAMP_TRACE_COOLDOWN_SECONDS = 300L;
@@ -102,6 +111,12 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
     @Resource
     private com.admin.server.framework.web.core.ApiErrorResponseWriter errorResponseWriter;
 
+    @Resource
+    private Sm2EnvelopeService sm2EnvelopeService;
+
+    @Resource
+    private SecurityCryptoProperties securityCryptoProperties;
+
     /**
      * 基础认证与登录态接口：开启签名后仍允许不带 X-Signature 调用。
      * <p>须与前端 {@code AUTH_PUBLIC_SUFFIXES} 保持一致，避免初始化期或关键信息获取因缺少签名被 403 阻断。
@@ -112,6 +127,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
 
     private static final Set<String> PUBLIC_AUTH_URIS = Set.of(
             "/auth/config",
+            "/auth/sm2-public-key",
             "/auth/login",
             "/auth/register",
             "/auth/captcha",
@@ -132,6 +148,30 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
     private static final Set<String> STREAMING_URI_SUFFIXES = Set.of(
             "/ai/chat/stream"
     );
+
+    /**
+     * 完全匿名可达的引导接口：连时间戳与 Nonce 都不要求。
+     *
+     * <p>这类接口是「获取加密/签名能力」的前置入口，客户端在完成首次握手前
+     * 手里没有任何会话密钥，若强行要求防重放头就会形成死锁。
+     * 它们本身不承载任何敏感数据，且已由限流与风控兜底。</p>
+     */
+    private static final Set<String> ANONYMOUS_BOOTSTRAP_URIS = Set.of(
+            "/auth/config",
+            "/auth/sm2-public-key"
+    );
+
+    private boolean isAnonymousBootstrapUri(String uri) {
+        if (uri == null) {
+            return false;
+        }
+        for (String bootstrapUri : ANONYMOUS_BOOTSTRAP_URIS) {
+            if (uri.equals(bootstrapUri)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private boolean isStreamingUri(String uri) {
         if (uri == null) return false;
@@ -205,9 +245,16 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         boolean sm2SignEnabled = dynamicConfigProvider.isSm2SignEffective();
         boolean sm4EncryptEnabled = dynamicConfigProvider.isSm4EncryptEffective();
 
+        // 完全匿名引导接口（/auth/config、/auth/sm2-public-key）才豁免时间戳与 Nonce：
+        // 这类接口是「获取加密/签名能力」的前置入口，客户端在完成首次握手前
+        // 手里没有任何会话密钥，若强行要求防重放头就会形成死锁。
+        // 其余公开认证接口（login/register/captcha 等）仍需校验时间戳与 Nonce，
+        // 避免攻击者绕过防重放保护直接刷登录接口。
+        boolean anonymousBootstrap = isAnonymousBootstrapUri(servletPathForSign(request));
+
         // 2. 时间戳校验
         String timestampStr = request.getHeader(HEADER_TIMESTAMP);
-        if (timestampEnabled) {
+        if (timestampEnabled && !anonymousBootstrap) {
             if (StrUtil.isBlank(timestampStr)) {
                 recordTimestampFailure(request, uri, method, userAgent, "缺失 X-Timestamp 请求头");
                 writeError(response, 403, "请求已被拒绝：缺失 X-Timestamp 请求头");
@@ -230,7 +277,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
 
         // 3. Nonce 防重放校验
         String nonce = request.getHeader(HEADER_NONCE);
-        if (nonceEnabled) {
+        if (nonceEnabled && !anonymousBootstrap) {
             if (StrUtil.isBlank(nonce)) {
                 antiBotRiskService.addRisk(resolveSubject(request), 10, "ANTI_REPLAY", "BLOCKED",
                         uri, method, userAgent, "缺失 X-Nonce 请求头");
@@ -310,7 +357,9 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                         HMac hmac = SmUtil.hmacSm3(keyBytes);
                         String expectedSignature = hmac.digestHex(signContent);
 
-                        if (!expectedSignature.equalsIgnoreCase(signature)) {
+                        // 常数时间比较：避免 equalsIgnoreCase 在首个不同字符处提前返回，
+                        // 使攻击者能通过响应耗时逐字节猜测签名。
+                        if (!Sm3HmacUtil.constantTimeEqualsHex(expectedSignature, signature)) {
                             antiBotRiskService.addRisk(resolveSubject(request), 25, "SIGN_FAIL", "BLOCKED",
                                     uri, method, userAgent, "数字签名不匹配 (HMAC-SM3 digest mismatch)");
                             writeError(response, 403, "请求已被拒绝：数字签名验证失败");
@@ -325,43 +374,100 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             }
         }
 
-        // 5. SM4-GCM 请求体认证解密（仅支持满血标准 GCM，Fail-Closed：认证失败直接拒绝，不做任何降级）
+        // 5. 请求体认证解密
+        //    支持两种国密传输模式，按 X-Encrypted-Payload 分流：
+        //    - SM2-SM4-GCM：模式 B 混合数字信封，每请求一次性密钥，用于登录/注册/改密等高危路径；
+        //    - SM4-GCM：模式 A 会话密钥，用于已登录后的常规业务请求。
+        //    两者都是 AEAD，认证失败一律 Fail-Closed 拒绝，不做任何降级。
         byte[] dispatchBodyBytes = rawBodyBytes;
         String isEncryptedHeader = request.getHeader(HEADER_ENCRYPTED);
         String encryptedPayloadType = request.getHeader(HEADER_ENCRYPTED_PAYLOAD);
-        boolean isRequestEncrypted = "1".equals(isEncryptedHeader)
+        boolean sm2EnvelopeEnabled = dynamicConfigProvider.isSm2EnvelopeEnabled();
+        boolean isSm2Envelope = sm2EnvelopeEnabled && Sm2EnvelopeService.PROTOCOL_MODE.equalsIgnoreCase(
+                StrUtil.trimToEmpty(encryptedPayloadType));
+
+        // 管理员关闭信封开关但客户端仍在发信封请求时，明确拒绝并提示降级，
+        // 而不是把信封密文当明文交给业务层（那会得到难以定位的 JSON 解析错误）。
+        if (!sm2EnvelopeEnabled && Sm2EnvelopeService.PROTOCOL_MODE.equalsIgnoreCase(
+                StrUtil.trimToEmpty(encryptedPayloadType))) {
+            log.warn("SM2 信封已被管理员关闭，拒绝信封请求（路径={}）", uri);
+            response.setHeader(SM2_KEY_EXPIRED_HEADER, "1");
+            writeError(response, 403, "服务端已关闭 SM2 信封通道，请刷新页面后重试");
+            return;
+        }
+        boolean isRequestEncrypted = isSm2Envelope
+                || "1".equals(isEncryptedHeader)
                 || "true".equalsIgnoreCase(isEncryptedHeader)
                 || "SM4-GCM".equalsIgnoreCase(encryptedPayloadType);
+
         // 固定本次请求实际使用的 SM4 密钥：响应加密必须复用同一把密钥。
         // 登录成功等业务会在请求处理期间轮换 Redis 会话密钥，若响应阶段重新解析，
         // 就会改用新密钥加密，而客户端仍持有旧密钥，必然触发 GCM Tag 校验失败。
         String requestSm4Key = null;
+        // 模式 B 的信封上下文：请求解密后绑定到 request 属性，供响应阶段取响应子密钥
+        Sm2EnvelopeService.EnvelopeContext envelopeContext = null;
+
         if (isRequestEncrypted && StrUtil.isNotBlank(rawBodyString)) {
-            // 优先从 Redis 取会话 SM4 密钥，回退到 DB 静态密钥（兼容旧客户端）
-            String sm4Key = resolveEncryptKey(request);
-            if (StrUtil.isBlank(sm4Key)) {
-                log.error("SM4 加密已开启但无法获取解密密钥（clientId={} 无会话密钥且 DB 未配置）",
-                        request.getHeader(HEADER_CLIENT_ID));
-                writeError(response, 403, "请求已被拒绝：服务端加密密钥未配置");
-                return;
+            String cipherText = rawBodyString.trim();
+            if (cipherText.startsWith("\"") && cipherText.endsWith("\"") && cipherText.length() > 2) {
+                cipherText = cipherText.substring(1, cipherText.length() - 1);
             }
-            try {
-                String cipherText = rawBodyString.trim();
-                if (cipherText.startsWith("\"") && cipherText.endsWith("\"") && cipherText.length() > 2) {
-                    cipherText = cipherText.substring(1, cipherText.length() - 1);
+
+            if (isSm2Envelope) {
+                // ---- 模式 B：SM2 信封解封 + SM4-GCM 认证解密 ----
+                try {
+                    envelopeContext = sm2EnvelopeService.openEnvelope(
+                            request.getHeader(Sm2EnvelopeService.ENVELOPE_HEADER),
+                            request.getHeader(Sm2EnvelopeService.KEY_VERSION_HEADER),
+                            timestampStr,
+                            nonce,
+                            method,
+                            buildSignedPath(servletPathForSign(request), request.getQueryString()));
+                    String decryptedBody = sm2EnvelopeService.decryptRequestBody(envelopeContext, cipherText);
+                    dispatchBodyBytes = decryptedBody.getBytes(StandardCharsets.UTF_8);
+                } catch (SecurityCryptoProperties.Sm2KeyVersionMismatchException e) {
+                    log.warn("SM2 信封密钥版本失效（路径={}，原因：{}）", uri, e.getMessage());
+                    response.setHeader(SM2_KEY_EXPIRED_HEADER, "1");
+                    writeError(response, 403, e.getMessage());
+                    return;
+                } catch (IllegalStateException e) {
+                    log.warn("SM2 信封校验拦截（路径={}，原因：{}）", uri, e.getMessage());
+                    writeError(response, 403, e.getMessage());
+                    return;
+                } catch (Exception e) {
+                    log.warn("SM2 信封解封或认证解密失败（路径={}，原因：{}）", uri, e.getMessage());
+                    response.setHeader(SM2_KEY_EXPIRED_HEADER, "1");
+                    writeError(response, 403, "请求已被拒绝：SM2 数字信封校验失败");
+                    return;
                 }
-                // 统一使用 Sm4GcmUtil.resolveKeyBytes 解析密钥，与前端及 AiKeyCrypto 保持逐字节一致
-                byte[] keyBytes = Sm4GcmUtil.resolveKeyBytes(sm4Key);
-                // 标准 Base64 格式：Base64(IV[12] + Ciphertext + Tag[16])，Tag 校验失败即抛异常
-                String decryptedBody = Sm4GcmUtil.decryptFromBase64(keyBytes, cipherText);
-                dispatchBodyBytes = decryptedBody.getBytes(StandardCharsets.UTF_8);
-                requestSm4Key = sm4Key;
-            } catch (Exception e) {
-                log.warn("SM4-GCM 请求体认证解密失败（clientId={}，原因：{}）",
-                        request.getHeader(HEADER_CLIENT_ID), e.getMessage());
-                writeError(response, 403, "请求已被拒绝：SM4-GCM 密文认证解密失败");
-                return;
+            } else {
+                // ---- 模式 A：会话 SM4 密钥 ----
+                String sm4Key = resolveEncryptKey(request);
+                if (StrUtil.isBlank(sm4Key)) {
+                    log.error("SM4 加密已开启但无法获取解密密钥（clientId={}）",
+                            request.getHeader(HEADER_CLIENT_ID));
+                    writeError(response, 403, "请求已被拒绝：服务端加密密钥未配置");
+                    return;
+                }
+                try {
+                    // 统一使用 Sm4GcmUtil.resolveKeyBytes 解析密钥，与前端及 AiKeyCrypto 保持逐字节一致
+                    byte[] keyBytes = Sm4GcmUtil.resolveKeyBytes(sm4Key);
+                    // 标准 Base64 格式：Base64(IV[12] + Ciphertext + Tag[16])，Tag 校验失败即抛异常
+                    String decryptedBody = Sm4GcmUtil.decryptFromBase64(keyBytes, cipherText);
+                    dispatchBodyBytes = decryptedBody.getBytes(StandardCharsets.UTF_8);
+                    requestSm4Key = sm4Key;
+                } catch (Exception e) {
+                    log.warn("SM4-GCM 请求体认证解密失败（clientId={}，原因：{}）",
+                            request.getHeader(HEADER_CLIENT_ID), e.getMessage());
+                    writeError(response, 403, "请求已被拒绝：SM4-GCM 密文认证解密失败");
+                    return;
+                }
             }
+        }
+
+        // 模式 B 上下文写入 request 属性，供响应加密阶段取响应子密钥
+        if (envelopeContext != null) {
+            request.setAttribute(ATTR_SM2_ENVELOPE_CONTEXT, envelopeContext);
         }
 
         // 6. 重构 HttpServletRequest 传入 Filter 链
@@ -396,27 +502,56 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             filterChain.doFilter(wrappedRequest, wrappedResponse);
 
             byte[] respContent = wrappedResponse.getContentAsByteArray();
-            // 响应必须使用「客户端本次请求持有的密钥」加密：请求已解密时复用该密钥，
-            // 避免业务处理期间 Redis 会话密钥被轮换导致客户端无法解密响应。
-            String sm4Key = StrUtil.isNotBlank(requestSm4Key) ? requestSm4Key : resolveEncryptKey(request);
-            if (respContent.length > 0 && StrUtil.isNotBlank(sm4Key)) {
+            if (respContent.length == 0) {
+                // 空响应（如 204）无需加密，直接回写
+                wrappedResponse.copyBodyToResponse();
+                return;
+            }
+
+            String plainResp = new String(respContent, StandardCharsets.UTF_8);
+
+            // 模式 B：优先用信封派生的响应子密钥 + 响应 AAD 加密。
+            // 响应子密钥与请求子密钥方向隔离，且 AAD 额外绑定 RESP 标识，
+            // 使响应密文无法被当作请求密文重放。
+            if (envelopeContext != null) {
                 try {
-                    String plainResp = new String(respContent, StandardCharsets.UTF_8);
-                    byte[] keyBytes = Sm4GcmUtil.resolveKeyBytes(sm4Key);
-
-                    // 使用满血标准国密 SM4-GCM 进行认证加密：输出 Base64(IV[12] + Cipher + Tag[16])
-                    String encryptedResp = Sm4GcmUtil.encryptToBase64(keyBytes, plainResp);
-
+                    String encryptedResp = sm2EnvelopeService.encryptResponseBody(envelopeContext, plainResp);
                     response.setHeader(HEADER_ENCRYPTED, "1");
-                    response.setHeader(HEADER_ENCRYPTED_PAYLOAD, "SM4-GCM");
+                    response.setHeader(HEADER_ENCRYPTED_PAYLOAD, Sm2EnvelopeService.PROTOCOL_MODE);
+                    response.setHeader(Sm2EnvelopeService.KEY_VERSION_HEADER,
+                            String.valueOf(envelopeContext.keyVersion()));
                     response.setContentType("application/json;charset=UTF-8");
                     response.getOutputStream().write(encryptedResp.getBytes(StandardCharsets.UTF_8));
                 } catch (Exception e) {
-                    log.error("SM4 响应加密失败: {}", e.getMessage());
-                    wrappedResponse.copyBodyToResponse();
+                    // Fail-Closed：响应加密失败绝不能退回明文，否则敏感数据会以明文下发
+                    log.error("SM2-SM4 响应加密失败，按 Fail-Closed 阻断明文返回: {}", e.getMessage());
+                    writeError(response, 500, "响应加密失败，已阻断明文返回");
                 }
-            } else {
-                wrappedResponse.copyBodyToResponse();
+                return;
+            }
+
+            // 模式 A：复用本次请求实际使用的会话 SM4 密钥。
+            // 请求已解密时复用该密钥，避免业务处理期间 Redis 会话密钥被轮换导致客户端无法解密响应。
+            String sm4Key = StrUtil.isNotBlank(requestSm4Key) ? requestSm4Key : resolveEncryptKey(request);
+            if (StrUtil.isBlank(sm4Key)) {
+                // Fail-Closed：客户端声明了加密响应却拿不到密钥，返回明文等于防线失效
+                log.error("响应加密失败：无法获取 SM4 密钥，已按 Fail-Closed 阻断明文返回（clientId={}）",
+                        request.getHeader(HEADER_CLIENT_ID));
+                writeError(response, 500, "响应加密失败：服务端密钥不可用，已阻断明文返回");
+                return;
+            }
+            try {
+                byte[] keyBytes = Sm4GcmUtil.resolveKeyBytes(sm4Key);
+                // 使用满血标准国密 SM4-GCM 进行认证加密：输出 Base64(IV[12] + Cipher + Tag[16])
+                String encryptedResp = Sm4GcmUtil.encryptToBase64(keyBytes, plainResp);
+                response.setHeader(HEADER_ENCRYPTED, "1");
+                response.setHeader(HEADER_ENCRYPTED_PAYLOAD, "SM4-GCM");
+                response.setContentType("application/json;charset=UTF-8");
+                response.getOutputStream().write(encryptedResp.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                // Fail-Closed：同上，加密异常不得降级为明文
+                log.error("SM4 响应加密失败，按 Fail-Closed 阻断明文返回: {}", e.getMessage());
+                writeError(response, 500, "响应加密失败，已阻断明文返回");
             }
         } else {
             filterChain.doFilter(wrappedRequest, response);
@@ -425,8 +560,9 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
 
     /**
      * 解析当前请求的签名密钥（HMAC-SM3）。
-     * <p>优先从 Redis 中按 {@code X-Client-Id} 取会话临时密钥（安全加固路径），
-     * 若未携带 clientId 或 Redis 中不存在，则回退到主配置密钥（兼容未升级客户端）。
+     * <p>优先从 Redis 中按 {@code X-Client-Id} 取会话临时密钥；
+     * 取不到时回退到系统配置的主密钥，仅用于兼容尚未完成会话协商的旧客户端。
+     * 若两者都为空，调用方必须拒绝请求（Fail-Closed），不能放行。</p>
      */
     private String resolveSignKey(HttpServletRequest request) {
         String clientId = request.getHeader(HEADER_CLIENT_ID);
@@ -463,6 +599,39 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                 && clientId.length() >= 8
                 && clientId.length() <= 128
                 && clientId.matches("[A-Za-z0-9_-]+");
+    }
+
+    /**
+     * 取参与签名/信封 AAD 的 servletPath：去掉容器的 {@code /api} 上下文前缀。
+     *
+     * <p>后端 {@code context-path=/api}，但前端签名串使用的是「去 /api 的业务路径」，
+     * 因此这里统一剥掉前缀，保证两侧口径一致。</p>
+     */
+    private String servletPathForSign(HttpServletRequest request) {
+        String servletPath = request.getServletPath();
+        if (servletPath == null) {
+            servletPath = request.getRequestURI();
+        }
+        if (servletPath.startsWith("/api/")) {
+            return servletPath.substring(4);
+        }
+        return servletPath;
+    }
+
+    /**
+     * 拼接参与签名/信封 AAD 的完整路径（路径 + 查询串）。
+     *
+     * <p>查询串必须参与，否则攻击者可以在签名不变的前提下篡改业务参数。
+     * 同时对百分号编码做一次解码，与前端 {@code decodeURIComponent} 对齐。</p>
+     */
+    private String buildSignedPath(String path, String queryString) {
+        String fullPath = path + (StrUtil.isNotBlank(queryString) ? "?" + queryString : "");
+        try {
+            fullPath = URLDecoder.decode(fullPath, StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            // 非法编码保持原样，交由后续校验处理
+        }
+        return fullPath;
     }
 
     /**

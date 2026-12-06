@@ -25,6 +25,7 @@ import com.admin.server.modules.system.service.dept.DeptService;
 import com.admin.server.modules.system.service.config.SystemConfigHelper;
 import com.admin.server.modules.system.service.permission.PermissionService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.annotation.Resource;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -71,6 +72,8 @@ public class ProfileServiceImpl implements ProfileService {
     @Resource
     private EmailCodeService emailCodeService;
     @Resource
+    private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
+    @Resource
     private DeptService deptService;
 
     @Override
@@ -96,13 +99,16 @@ public class ProfileServiceImpl implements ProfileService {
         if (reqVO.getEmail() != null) {
             String email = reqVO.getEmail().trim();
             if (StringUtils.hasText(email)) {
+                // 邮箱在库中是随机化密文，等值查询改走盲索引
                 UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
-                        .eq(UserDO::getEmail, email)
+                        .in(UserDO::getEmailHash, blindIndexService.generateCandidates(email))
                         .ne(UserDO::getId, userId)
                         .eq(UserDO::getDeleted, 0));
                 if (exist != null) {
                     throw new BusinessException(400, "邮箱已被其他账号使用");
                 }
+                // 同步写入盲索引，保证后续查询能命中
+                user.setEmailHash(blindIndexService.generate(email));
             }
             user.setEmail(email);
         }
@@ -110,6 +116,14 @@ public class ProfileServiceImpl implements ProfileService {
             user.setAvatar(reqVO.getAvatar());
         }
         userMapper.updateById(user);
+        // 清空邮箱时 generate() 返回 null，updateById 的 NOT_NULL 策略会跳过，
+        // 造成 email 已置空但 email_hash 仍是旧值，该邮箱被唯一索引永久占用。
+        // 因此盲索引必须用 UpdateWrapper 显式写入（允许 null）。
+        if (reqVO.getEmail() != null) {
+            userMapper.update(null, new LambdaUpdateWrapper<UserDO>()
+                    .eq(UserDO::getId, userId)
+                    .set(UserDO::getEmailHash, blindIndexService.generate(reqVO.getEmail().trim())));
+        }
         if (StringUtils.hasText(reqVO.getNickname())) {
             try {
                 if (cn.dev33.satoken.stp.StpUtil.isLogin()) {
@@ -149,7 +163,7 @@ public class ProfileServiceImpl implements ProfileService {
         }
         String newEmail = reqVO.getEmail().trim();
         UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
-                .eq(UserDO::getEmail, newEmail)
+                .in(UserDO::getEmailHash, blindIndexService.generateCandidates(newEmail))
                 .ne(UserDO::getId, userId)
                 .eq(UserDO::getDeleted, 0));
         if (exist != null) {
@@ -169,7 +183,7 @@ public class ProfileServiceImpl implements ProfileService {
         String code = reqVO.getCode().trim();
 
         UserDO exist = userMapper.selectOne(new LambdaQueryWrapper<UserDO>()
-                .eq(UserDO::getEmail, newEmail)
+                .in(UserDO::getEmailHash, blindIndexService.generateCandidates(newEmail))
                 .ne(UserDO::getId, userId)
                 .eq(UserDO::getDeleted, 0));
         if (exist != null) {
@@ -182,6 +196,7 @@ public class ProfileServiceImpl implements ProfileService {
         }
 
         user.setEmail(newEmail);
+        user.setEmailHash(blindIndexService.generate(newEmail));
         userMapper.updateById(user);
     }
 
