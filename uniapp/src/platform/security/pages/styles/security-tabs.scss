@@ -1,0 +1,97 @@
+@use '@/shared/styles/variables.scss' as *;
+
+/** 安全风控各标签页共享的筛选条与面板头部工具样式（供各 Tab 组件 scoped 引入） */
+@mixin security-tab-shared-styles {
+  .security-toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 56rpx;
+    padding: 0 24rpx;
+    margin: 0;
+    font-size: 22rpx;
+    color: $color-primary;
+    background: rgba(99, 102, 241, 0.08);
+    border: 1px solid rgba(99, 102, 241, 0.28);
+    border-radius: 999rpx;
+
+    &::after {
+      border: none;
+    }
+  }
+
+  .security-toolbar-btn--danger {
+    color: $color-danger;
+    background: rgba(245, 108, 108, 0.08);
+    border-color: rgba(245, 108, 108, 0.28);
+  }
+
+  .security-filter {
+    margin-top: 20rpx;
+  }
+
+  .security-filter__label {
+    display: block;
+    margin-bottom: 12rpx;
+    font-size: $font-size-xs;
+    color: $color-text-secondary;
+  }
+
+  .security-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12rpx;
+    margin-top: 4rpx;
+  }
+
+  .security-chips--row {
+    flex-wrap: nowrap;
+  }
+
+  .security-chips--row .security-chip {
+    flex: 1;
+    padding: 10rpx 4rpx;
+    font-size: 21rpx;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .security-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8rpx 20rpx;
+    border-radius: 999rpx;
+    font-size: 22rpx;
+    color: $color-text-secondary;
+    background: $color-bg-muted;
+    border: 1px solid rgba(226, 232, 240, 0.85);
+    transition: transform $duration-fast $ease-out, background-color $duration-fast ease, border-color $duration-fast ease, color $duration-fast ease;
+
+    &:active {
+      transform: scale(0.95);
+    }
+  }
+
+  .security-chip--active {
+    color: $color-primary;
+    background: rgba(99, 102, 241, 0.1);
+    border-color: rgba(99, 102, 241, 0.35);
+    font-weight: $font-weight-semibold;
+  }
+
+  .security-chip--more {
+    border-style: dashed;
+  }
+
+  .security-panel-extra {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+  }
+
+  .security-log-meta {
+    font-size: 22rpx;
+    color: #909399;
+  }
+}

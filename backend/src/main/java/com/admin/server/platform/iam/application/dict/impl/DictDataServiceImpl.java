@@ -141,6 +141,11 @@ public class DictDataServiceImpl extends ServiceImpl<DictDataMapper, DictDataDO>
         return dictCacheService.batchByTypes(dictTypes);
     }
 
+    @Override
+    public void refreshCache() {
+        dictCacheService.refreshAll();
+    }
+
     private void assertDictValueUnique(String dictType, String dictValue, Long excludeId) {
         LambdaQueryWrapper<DictDataDO> wrapper = new LambdaQueryWrapper<DictDataDO>()
                 .eq(DictDataDO::getDictType, dictType)

@@ -34,7 +34,7 @@ export default defineConfig({
       scss: {
         api: 'modern-compiler',
         silenceDeprecations: ['legacy-js-api'],
-        additionalData: `@use "@/styles/variables.scss" as *;\n@use "@/styles/mixins.scss" as *;\n`,
+        additionalData: `@use "@/shared/styles/variables.scss" as *;\n@use "@/shared/styles/mixins.scss" as *;\n`,
       },
     },
   },

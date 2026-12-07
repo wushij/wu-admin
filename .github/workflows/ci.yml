@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, dev]
   workflow_dispatch:
 
 concurrency:
@@ -64,4 +64,51 @@ jobs:
       - name: Unit tests
         run: npm run test
 
-      # npm run lint：存量 vue/no-mutating-props 等待清理后纳入门禁
+      - name: Lint
+        run: npm run lint
+
+      - name: Architecture guard
+        run: node scripts/check-modules.mjs
+
+  uniapp:
+    name: UniApp (H5 & MP-Weixin)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: uniapp
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # 兼容 vite 5.2.8 与 @dcloudio/vite-plugin-uni 503
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: uniapp/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run type-check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Architecture guard (R1~R15)
+        run: node scripts/check-modules.mjs
+
+      - name: Build H5
+        run: npm run build:h5
+
+      - name: Build MP-Weixin
+        run: npm run build:mp-weixin
+
+      - name: Package size budget
+        run: node scripts/check-package-size.mjs

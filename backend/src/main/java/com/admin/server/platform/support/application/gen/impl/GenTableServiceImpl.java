@@ -609,8 +609,8 @@ public class GenTableServiceImpl implements GenTableService {
             case "Service.java" -> javaRoot + "/application/" + businessName + "/" + className + "Service.java";
             case "ServiceImpl.java" -> javaRoot + "/application/" + businessName + "/impl/" + className + "ServiceImpl.java";
             case "Controller.java" -> javaRoot + "/interfaces/controller/" + businessName + "/" + className + "Controller.java";
-            case "api.ts" -> feRoot + "/api/" + moduleName + "/" + businessName + ".ts";
-            case "index.vue" -> feRoot + "/views/" + moduleName + "/" + businessName + "/index.vue";
+            case "api.ts" -> feRoot + "/business/" + moduleName + "/" + businessName + "/api.ts";
+            case "index.vue" -> feRoot + "/business/" + moduleName + "/" + businessName + "/pages/index.vue";
             default -> null;
         };
     }
@@ -629,8 +629,8 @@ public class GenTableServiceImpl implements GenTableService {
             case "Service.java" -> "backend/business/" + moduleName + "/application/" + businessName + "/" + className + "Service.java";
             case "ServiceImpl.java" -> "backend/business/" + moduleName + "/application/" + businessName + "/impl/" + className + "ServiceImpl.java";
             case "Controller.java" -> "backend/business/" + moduleName + "/interfaces/controller/" + businessName + "/" + className + "Controller.java";
-            case "api.ts" -> "frontend/api/" + moduleName + "/" + businessName + ".ts";
-            case "index.vue" -> "frontend/views/" + moduleName + "/" + businessName + "/index.vue";
+            case "api.ts" -> "frontend/business/" + moduleName + "/" + businessName + "/api.ts";
+            case "index.vue" -> "frontend/business/" + moduleName + "/" + businessName + "/pages/index.vue";
             default -> fileName;
         };
     }

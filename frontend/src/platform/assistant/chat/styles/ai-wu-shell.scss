@@ -1,0 +1,566 @@
+/* ==========================================================================
+   1. 悬浮触发器（复刻罗盘极光球）
+   ========================================================================== */
+
+.ai-wu-trigger-root {
+  position: fixed;
+  right: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  /* 必须低于抽屉层级，面板展开后触发器自然被覆盖，避免遮挡输入区 */
+  z-index: calc(var(--z-drawer, 1800) - 100);
+}
+
+.ai-wu-trigger {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+.ai-wu-trigger-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-bg-elevated) 92%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--aiwu-primary-border);
+  box-shadow: var(--shadow-md), 0 0 12px var(--aiwu-primary-glow);
+  color: var(--aiwu-text);
+  font-size: 12px;
+  white-space: nowrap;
+
+  .tip-star {
+    color: var(--aiwu-primary);
+    font-size: 13px;
+    animation: aiwu-sparkle-rotate 3s linear infinite;
+  }
+
+  .tip-title {
+    font-weight: 600;
+    color: var(--aiwu-text);
+  }
+
+  .tip-kbd {
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--aiwu-surface-muted);
+    border: 1px solid var(--aiwu-border);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--aiwu-primary);
+  }
+}
+
+.ai-wu-trigger-ball {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-circle);
+  background: linear-gradient(145deg, #101c38, #0c1222);
+  border: 1.6px solid rgba(22, 119, 255, 0.5);
+  box-shadow:
+    0 6px 24px rgba(22, 119, 255, 0.32),
+    0 0 16px rgba(114, 46, 209, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform var(--duration-normal) var(--ease-spring),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      transform: translateY(-3px) scale(1.06);
+      border-color: rgba(64, 150, 255, 0.9);
+      box-shadow:
+        0 10px 32px rgba(22, 119, 255, 0.46),
+        0 0 24px rgba(114, 46, 209, 0.36);
+
+      .aiwu-compass-star {
+        transform: rotate(45deg);
+      }
+    }
+  }
+}
+
+.ai-wu-trigger.is-active .ai-wu-trigger-ball {
+  border-color: rgba(64, 150, 255, 0.95);
+  box-shadow: 0 0 24px rgba(22, 119, 255, 0.5);
+  transform: scale(0.94);
+}
+
+.aiwu-aurora-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: var(--radius-circle);
+  border: 1px solid rgba(64, 150, 255, 0.5);
+  animation: aiwu-aurora-pulse 2.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  pointer-events: none;
+}
+
+.aiwu-compass-svg {
+  width: 34px;
+  height: 34px;
+  transition: transform 0.4s var(--ease-spring);
+}
+
+.ai-wu-trigger-ball .ai-compass-icon {
+  width: 34px;
+  height: 34px;
+  transition: transform 0.4s var(--ease-spring);
+}
+
+.aiwu-compass-dial {
+  transform-origin: center;
+  animation: aiwu-dial-spin 24s linear infinite;
+}
+
+.aiwu-compass-star {
+  transform-origin: center;
+  transition: transform 0.5s var(--ease-spring);
+}
+
+.aiwu-streaming-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--radius-circle);
+  background: var(--color-success);
+  border: 2px solid #0c1222;
+  box-shadow: 0 0 10px var(--color-success);
+  animation: aiwu-ping-dot 1.2s ease-in-out infinite alternate;
+  z-index: 2;
+}
+
+/* ==========================================================================
+   2. 抽屉外壳：PC 右侧抽屉 / 移动端底部弹出
+   ========================================================================== */
+
+.ai-wu-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer, 1800);
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, #0f172a 46%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+}
+
+.ai-wu-drawer-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100vw);
+  max-width: 100vw;
+  min-width: 0;
+  flex-shrink: 0;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  color: var(--aiwu-text);
+  background: var(--aiwu-surface);
+  border-left: 1px solid var(--aiwu-primary-border);
+  box-shadow: var(--aiwu-shadow-panel);
+  transition: width var(--duration-normal) var(--ease-out);
+
+  &.is-wide-panel {
+    width: min(920px, 96vw);
+  }
+}
+
+.ai-wu-glow-border {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--aiwu-primary-border-strong),
+    transparent
+  );
+}
+
+/* 抽屉进出场：PC 从右侧滑入，移动端从底部弹出 */
+.aiwu-drawer-enter-active,
+.aiwu-drawer-leave-active {
+  transition: opacity var(--duration-normal) var(--ease-out);
+
+  .ai-wu-drawer-panel {
+    transition: transform 0.32s var(--ease-out);
+  }
+}
+
+.aiwu-drawer-enter-from,
+.aiwu-drawer-leave-to {
+  opacity: 0;
+
+  .ai-wu-drawer-panel {
+    transform: translateX(100%);
+  }
+}
+
+/* ==========================================================================
+   3. 顶部 Header
+   ========================================================================== */
+
+.aiwu-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--aiwu-border-subtle);
+  background: var(--aiwu-surface);
+}
+
+.aiwu-header-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.aiwu-avatar {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(145deg, #101c38, #0c1222);
+  border: 1px solid rgba(22, 119, 255, 0.32);
+  box-shadow: 0 2px 8px rgba(22, 119, 255, 0.18);
+}
+
+.aiwu-header-info {
+  min-width: 0;
+}
+
+.aiwu-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aiwu-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  background: linear-gradient(135deg, var(--aiwu-primary), var(--aiwu-primary-strong));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  white-space: nowrap;
+}
+
+.aiwu-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--aiwu-primary-soft);
+  border: 1px solid var(--aiwu-primary-border);
+  color: var(--aiwu-primary);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.aiwu-subtitle {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--aiwu-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.aiwu-header-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.aiwu-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--aiwu-surface-muted);
+  border: 1px solid var(--aiwu-border-subtle);
+}
+
+.aiwu-toolbar-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--aiwu-border);
+  flex-shrink: 0;
+}
+
+.aiwu-header-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-circle);
+  background: transparent;
+  border: none;
+  color: var(--aiwu-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--color-bg-hover);
+    color: var(--aiwu-primary);
+  }
+
+  &.is-active {
+    background: var(--aiwu-primary-soft);
+    color: var(--aiwu-primary);
+  }
+
+  &--close:hover {
+    background: var(--aiwu-danger-soft);
+    color: var(--aiwu-danger);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--aiwu-primary);
+    outline-offset: 1px;
+  }
+}
+
+/* ==========================================================================
+   4. 历史会话浮层
+   ========================================================================== */
+
+.aiwu-history-panel {
+  flex-shrink: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  max-height: min(58vh, 560px);
+  background: var(--aiwu-surface-elevated);
+  border-bottom: 1px solid var(--aiwu-border);
+  box-shadow: var(--shadow-md);
+}
+
+.aiwu-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 18px;
+  background: var(--aiwu-surface-muted);
+  border-bottom: 1px solid var(--aiwu-border-subtle);
+}
+
+.aiwu-history-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--aiwu-text);
+
+  .history-count {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--aiwu-text-secondary);
+  }
+}
+
+.aiwu-history-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aiwu-history-clear-btn,
+.aiwu-history-new-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.aiwu-history-clear-btn {
+  background: var(--aiwu-danger-soft);
+  border: 1px solid var(--aiwu-danger-border);
+  color: var(--aiwu-danger);
+
+  &:hover {
+    background: color-mix(in srgb, var(--aiwu-danger) 18%, transparent);
+  }
+}
+
+.aiwu-history-new-btn {
+  background: var(--aiwu-primary-soft);
+  border: 1px solid var(--aiwu-primary-border);
+  color: var(--aiwu-primary);
+
+  &:hover {
+    background: var(--aiwu-primary-soft-strong);
+  }
+}
+
+.aiwu-history-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px;
+  max-height: min(50vh, 480px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  scrollbar-width: thin;
+  scrollbar-color: var(--aiwu-primary-border) transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--aiwu-primary-border);
+    border-radius: 3px;
+  }
+}
+
+.aiwu-history-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--aiwu-text-muted);
+  font-size: 13px;
+}
+
+.aiwu-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--aiwu-surface-muted);
+  border: 1px solid var(--aiwu-border-subtle);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--aiwu-primary-soft);
+    border-color: var(--aiwu-primary-border);
+
+    .aiwu-history-delete {
+      opacity: 1;
+    }
+  }
+
+  &.is-current {
+    background: var(--aiwu-primary-soft);
+    border-color: var(--aiwu-primary-border-strong);
+
+    .aiwu-history-item-title {
+      color: var(--aiwu-primary);
+      font-weight: 600;
+    }
+  }
+}
+
+.aiwu-history-item-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aiwu-history-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--aiwu-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aiwu-history-item-time {
+  font-size: 11px;
+  color: var(--aiwu-text-muted);
+}
+
+.aiwu-history-delete {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-circle);
+  border: none;
+  background: transparent;
+  color: var(--aiwu-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--aiwu-danger-soft);
+    color: var(--aiwu-danger);
+  }
+}
+
+.aiwu-history-enter-active,
+.aiwu-history-leave-active {
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out),
+    max-height var(--duration-normal) var(--ease-out);
+  transform-origin: top center;
+  overflow: hidden;
+}
+
+.aiwu-history-enter-from,
+.aiwu-history-leave-to {
+  opacity: 0;
+  max-height: 0;
+  transform: translateY(-8px);
+}
+

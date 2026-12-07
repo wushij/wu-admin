@@ -1,0 +1,177 @@
+/* ==========================================================================
+   8. 移动端：底部弹出式面板
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  .ai-wu-trigger-root {
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ai-wu-trigger-tip {
+    display: none;
+  }
+
+  .ai-wu-trigger-ball {
+    width: 50px;
+    height: 50px;
+  }
+
+  .ai-wu-drawer-overlay {
+    align-items: flex-end;
+  }
+
+  .ai-wu-drawer-panel {
+    width: 100vw;
+    max-width: 100vw;
+    height: 92vh;
+    height: 92dvh;
+    border-left: none;
+    border-top: 1px solid var(--aiwu-primary-border);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    box-shadow: 0 -16px 40px rgba(15, 23, 42, 0.24);
+
+    &.is-wide-panel {
+      width: 100vw;
+    }
+  }
+
+  .aiwu-drawer-enter-from .ai-wu-drawer-panel,
+  .aiwu-drawer-leave-to .ai-wu-drawer-panel {
+    transform: translateY(100%);
+  }
+
+  .aiwu-glow-border {
+    display: none;
+  }
+
+  .aiwu-header {
+    padding: 12px 14px;
+  }
+
+  .aiwu-subtitle {
+    max-width: 200px;
+  }
+
+  .aiwu-badge {
+    display: none;
+  }
+
+  .aiwu-toolbar {
+    gap: 0;
+    padding: 3px 4px;
+  }
+
+  .aiwu-header-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  // 移动端不展示「清空当前对话」按钮，同时隐藏其前置分隔线，避免出现双分隔
+  .aiwu-clear-btn,
+  .aiwu-toolbar-sep--clear {
+    display: none;
+  }
+
+  .aiwu-messages {
+    padding: 12px 14px;
+  }
+
+  .aiwu-composer-toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .aiwu-shortcut-hint {
+    display: none;
+  }
+
+  .aiwu-tool-btn {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  .aiwu-user-image-card {
+    width: 120px;
+    height: 120px;
+  }
+
+  .aiwu-file-card {
+    width: 220px;
+    flex-basis: 220px;
+  }
+
+  .aiwu-file-attachment {
+    max-width: 210px;
+
+    .aiwu-file-name {
+      max-width: 96px;
+    }
+  }
+
+  .aiwu-empty-illustration {
+    width: 56px;
+    height: 56px;
+    margin-bottom: 10px;
+  }
+
+  .aiwu-empty-title {
+    font-size: 15px;
+  }
+
+  .aiwu-empty-subtitle {
+    font-size: 12px;
+    margin-bottom: 12px;
+  }
+
+  .aiwu-empty-presets {
+    padding: 8px 10px;
+  }
+
+  .aiwu-bubble {
+    padding: 10px 13px;
+    font-size: 13px;
+  }
+
+  .aiwu-footer {
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .aiwu-scroll-fab {
+    right: 16px;
+    bottom: 100px;
+  }
+}
+
+@media (max-height: 760px) {
+  .aiwu-messages {
+    padding: 10px 16px;
+  }
+
+  .aiwu-empty-illustration {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 8px;
+  }
+
+  .aiwu-empty-title {
+    font-size: 15px;
+    margin-bottom: 4px;
+  }
+
+  .aiwu-empty-subtitle {
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+
+  .aiwu-presets-list {
+    gap: 5px;
+  }
+
+  .aiwu-preset-pill {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}
+

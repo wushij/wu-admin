@@ -1,0 +1,515 @@
+/* 底部胶囊输入区、二次确认弹窗与附件气泡菜单样式 */
+
+/* ---------- 输入区（1:1 复刻 EduMind 侧边栏一体化蓝边胶囊输入栏） ---------- */
+.aiwu-footer {
+  position: relative;
+  z-index: 40;
+  flex-shrink: 0;
+  padding: 16rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 1rpx solid #edf2f7;
+}
+
+.aiwu-upload-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: transparent;
+}
+
+.aiwu-composer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10rpx 12rpx 10rpx 16rpx;
+  border-radius: 46rpx;
+  border: 2rpx solid rgba(37, 99, 235, 0.52);
+  background: #ffffff;
+  box-shadow: 0 2rpx 10rpx rgba(37, 99, 235, 0.06);
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    border-radius 0.18s ease;
+
+  &:focus-within {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 5rpx rgba(37, 99, 235, 0.12);
+  }
+
+  &.has-attachments {
+    padding: 14rpx 14rpx 10rpx 16rpx;
+    border-radius: 28rpx;
+
+    .aiwu-attachment-tray {
+      margin-bottom: 10rpx;
+    }
+  }
+}
+
+.aiwu-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-height: 68rpx;
+}
+
+.aiwu-input-tools {
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  flex-shrink: 0;
+}
+
+.aiwu-inline-tool {
+  position: relative;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.14s ease;
+
+  &:active:not(.is-disabled) {
+    transform: scale(0.92);
+    background: rgba(37, 99, 235, 0.08);
+    color: #2563eb;
+  }
+
+  &.has-badge {
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.08);
+  }
+
+  &.is-menu-open {
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.14);
+  }
+
+  &--compass.is-active {
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.1);
+  }
+
+  &.is-unavailable {
+    opacity: 0.42;
+  }
+
+  &.is-disabled {
+    opacity: 0.38;
+    pointer-events: none;
+  }
+}
+
+.aiwu-tool-svg {
+  width: 34rpx;
+  height: 34rpx;
+  display: block;
+}
+
+.aiwu-inline-badge {
+  position: absolute;
+  top: 2rpx;
+  right: 2rpx;
+  min-width: 24rpx;
+  height: 24rpx;
+  padding: 0 5rpx;
+  border-radius: 999rpx;
+  background: #2563eb;
+  border: 2rpx solid #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  text {
+    font-size: 16rpx;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1;
+  }
+}
+
+.aiwu-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44rpx;
+  max-height: 196rpx;
+  padding: 6rpx 4rpx;
+  margin: 0;
+  box-sizing: border-box;
+  font-size: 27rpx;
+  line-height: 1.5;
+  color: #0f172a;
+}
+
+.aiwu-input-placeholder {
+  color: #94a3b8;
+  font-size: 26rpx;
+}
+
+.aiwu-send {
+  width: 66rpx;
+  height: 66rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+  box-shadow: 0 4rpx 14rpx rgba(37, 99, 235, 0.28);
+  transition:
+    background 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.15s ease;
+
+  &:active:not(.disabled) {
+    transform: scale(0.93);
+  }
+
+  &.disabled {
+    background: #e2e8f0;
+    box-shadow: none;
+  }
+
+  &.stop {
+    background: #ef4444;
+    box-shadow: 0 4rpx 14rpx rgba(239, 68, 68, 0.26);
+  }
+
+  .stop-square {
+    width: 20rpx;
+    height: 20rpx;
+    border-radius: 5rpx;
+    background: #ffffff;
+  }
+}
+
+.aiwu-send-svg {
+  width: 30rpx;
+  height: 30rpx;
+  display: block;
+  transform: translate(-1rpx, 1rpx);
+}
+
+.aiwu-send-glyph {
+  font-size: 26rpx;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.aiwu-disclaimer {
+  display: block;
+  margin-top: 10rpx;
+  text-align: center;
+  font-size: 18rpx;
+  color: #b6c0d0;
+}
+
+/* ---------- 二次确认弹窗 ---------- */
+.aiwu-confirm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx;
+  box-sizing: border-box;
+}
+
+.aiwu-confirm-card {
+  width: 100%;
+  max-width: 580rpx;
+  padding: 40rpx 32rpx 30rpx;
+  box-sizing: border-box;
+  border-radius: 28rpx;
+  background: #ffffff;
+  box-shadow: 0 24rpx 60rpx rgba(15, 23, 42, 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: confirmPop 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+@keyframes confirmPop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.aiwu-confirm-icon {
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 22rpx;
+
+  .aiwu-confirm-svg {
+    width: 40rpx;
+    height: 40rpx;
+  }
+}
+
+.aiwu-confirm-title {
+  font-size: 31rpx;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 12rpx;
+}
+
+.aiwu-confirm-desc {
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #64748b;
+  margin-bottom: 34rpx;
+  padding: 0 10rpx;
+}
+
+.aiwu-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  width: 100%;
+}
+
+.aiwu-confirm-btn {
+  flex: 1;
+  height: 80rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 1;
+  border: none;
+
+  &::after {
+    border: none;
+  }
+
+  &--cancel {
+    background: #f1f5f9;
+    color: #475569;
+
+    &:active {
+      background: #e8edf5;
+    }
+  }
+
+  &--danger {
+    background: #ef4444;
+    color: #ffffff;
+    box-shadow: 0 8rpx 20rpx rgba(239, 68, 68, 0.26);
+
+    &:active {
+      background: #dc2626;
+    }
+  }
+
+  &--primary {
+    background: linear-gradient(140deg, #2563eb 0%, #6366f1 100%);
+    color: #ffffff;
+
+    &:active {
+      opacity: 0.9;
+    }
+  }
+}
+
+/* ---------- 附件上传精致气泡菜单（锚定于回形针按钮正上方） ---------- */
+.aiwu-upload-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 16rpx);
+  z-index: 42;
+  width: 472rpx;
+  max-width: calc(100vw - 48rpx);
+  padding: 14rpx;
+  box-sizing: border-box;
+  border-radius: 26rpx;
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1rpx solid rgba(226, 232, 240, 0.95);
+  box-shadow:
+    0 20rpx 48rpx rgba(15, 23, 42, 0.14),
+    0 4rpx 14rpx rgba(37, 99, 235, 0.08);
+  transform-origin: 44rpx bottom;
+  animation: uploadPopoverIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4rpx 12rpx 12rpx;
+    margin-bottom: 6rpx;
+    border-bottom: 1rpx solid #f1f5f9;
+  }
+
+  &__heading {
+    font-size: 22rpx;
+    font-weight: 700;
+    color: #334155;
+    letter-spacing: 0.4rpx;
+  }
+
+  &__quota {
+    font-size: 20rpx;
+    color: #94a3b8;
+  }
+
+  &__arrow {
+    position: absolute;
+    left: 36rpx;
+    bottom: -9rpx;
+    width: 16rpx;
+    height: 16rpx;
+    background: #ffffff;
+    border-right: 1rpx solid rgba(226, 232, 240, 0.95);
+    border-bottom: 1rpx solid rgba(226, 232, 240, 0.95);
+    transform: rotate(45deg);
+  }
+}
+
+.aiwu-upload-option {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 14rpx 12rpx;
+  border-radius: 18rpx;
+  transition:
+    background-color 0.15s ease,
+    transform 0.12s ease;
+
+  & + & {
+    margin-top: 4rpx;
+  }
+
+  &:active {
+    background: #f1f5ff;
+    transform: scale(0.985);
+  }
+
+  &__icon {
+    flex-shrink: 0;
+    width: 68rpx;
+    height: 68rpx;
+    border-radius: 18rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &--image {
+      background: linear-gradient(145deg, #eff6ff 0%, #dbeafe 100%);
+      color: #2563eb;
+      border: 1rpx solid rgba(37, 99, 235, 0.14);
+    }
+
+    &--doc {
+      background: linear-gradient(145deg, #eef2ff 0%, #e0e7ff 100%);
+      color: #4f46e5;
+      border: 1rpx solid rgba(79, 70, 229, 0.14);
+    }
+  }
+
+  &__svg {
+    width: 34rpx;
+    height: 34rpx;
+    display: block;
+  }
+
+  &__body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4rpx;
+  }
+
+  &__title {
+    font-size: 27rpx;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.25;
+  }
+
+  &__desc {
+    font-size: 21rpx;
+    color: #64748b;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__chevron {
+    flex-shrink: 0;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__chevron-svg {
+    width: 24rpx;
+    height: 24rpx;
+    display: block;
+  }
+}
+
+@keyframes uploadPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(10rpx) scale(0.94);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 尊重系统减少动态效果设置 */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-pulse-ring,
+  .streaming-ping,
+  .thinking-pulse,
+  .thinking-compass-star,
+  .time-dot,
+  .tool-dot,
+  .thinking-spinner,
+  .aiwu-typing .dot,
+  .aiwu-stream-cursor,
+  .aiwu-upload-popover {
+    animation: none !important;
+  }
+
+  .aiwu-drawer,
+  .aiwu-ball,
+  .quick-card,
+  .aiwu-send,
+  .aiwu-inline-tool,
+  .aiwu-composer,
+  .aiwu-upload-option {
+    transition: none !important;
+  }
+}

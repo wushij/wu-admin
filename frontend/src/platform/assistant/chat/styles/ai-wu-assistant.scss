@@ -1,0 +1,15 @@
+/**
+ * AI wu 助手 · 侧边栏抽屉视觉体系（聚合入口）
+ *
+ * 按组件职责拆分为 tokens / shell / message / composer / responsive / motion / viewer / citations，
+ * 本文件只负责按级联顺序聚合，避免单文件膨胀到 2400+ 行。
+ */
+
+@use './ai-wu-tokens.scss';
+@use './ai-wu-shell.scss';
+@use './ai-wu-message.scss';
+@use './ai-wu-composer.scss';
+@use './ai-wu-responsive.scss';
+@use './ai-wu-motion.scss';
+@use './ai-wu-viewer.scss';
+@use './ai-wu-citations.scss';

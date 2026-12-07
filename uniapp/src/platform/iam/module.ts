@@ -1,0 +1,66 @@
+import type { AppModule } from '@/shared/contracts/module'
+import { ROUTES } from '@/shared/contracts/routes'
+import { iamRecycleContributors } from './recycle'
+
+export default {
+  name: 'iam',
+  quickEntries: [
+    {
+      key: 'user',
+      group: 'system',
+      order: 1,
+      name: '用户管理',
+      desc: '账号与状态',
+      permission: 'system:user:list',
+      icon: 'friends-o',
+      theme: 'user',
+      path: ROUTES.IAM.USER_LIST,
+    },
+    {
+      key: 'org',
+      group: 'system',
+      order: 2,
+      name: '组织管理',
+      desc: '部门与岗位',
+      permission: 'system:dept:list',
+      icon: 'cluster-o',
+      theme: 'dept',
+      path: ROUTES.IAM.ORG_LIST,
+    },
+    {
+      key: 'role',
+      group: 'system',
+      order: 3,
+      name: '角色管理',
+      desc: '权限角色',
+      permission: 'system:role:list',
+      icon: 'shield-o',
+      theme: 'role',
+      path: ROUTES.IAM.ROLE_LIST,
+    },
+    {
+      key: 'menu',
+      group: 'system',
+      order: 4,
+      name: '菜单管理',
+      desc: '目录与权限',
+      permission: 'system:menu:list',
+      icon: 'apps-o',
+      theme: 'menu',
+      path: ROUTES.IAM.MENU_LIST,
+    },
+    {
+      key: 'dict',
+      group: 'system',
+      order: 5,
+      name: '字典管理',
+      desc: '业务枚举',
+      permission: 'system:dict:list',
+      icon: 'notes-o',
+      theme: 'dict',
+      path: ROUTES.IAM.DICT_LIST,
+    },
+  ],
+  recycleContributors: iamRecycleContributors,
+  whiteRoutes: [ROUTES.AUTH.LOGIN, ROUTES.AUTH.FORGOT_PASSWORD, ROUTES.AUTH.REGISTER],
+} satisfies AppModule

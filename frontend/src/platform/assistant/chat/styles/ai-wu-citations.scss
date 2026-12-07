@@ -1,0 +1,173 @@
+/* 联网搜索参考来源托盘（复刻 EduMind citations-tray，嵌入气泡底部分隔并适配亮/暗双主题） */
+.aiwu-citations-tray {
+  margin-top: 10px;
+  border-top: 1px dashed var(--aiwu-border);
+  padding-top: 8px;
+}
+
+.aiwu-citations__header {
+  width: 100%;
+  margin: 0;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 6px;
+  transition: background-color var(--duration-fast);
+
+  &:hover {
+    background: var(--aiwu-surface-muted);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--aiwu-primary-border-strong);
+    outline-offset: 2px;
+  }
+}
+
+.aiwu-citations__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--aiwu-primary);
+}
+
+.aiwu-citations__header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.aiwu-citations__sub {
+  font-size: 10.5px;
+  color: var(--aiwu-text-muted);
+}
+
+.aiwu-citations__chevron {
+  font-size: 12px;
+  color: var(--aiwu-text-muted);
+  transition: transform 0.2s ease;
+
+  &.is-expanded {
+    transform: rotate(180deg);
+  }
+}
+
+.aiwu-citations__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.aiwu-citation-card {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--aiwu-border);
+  background: var(--aiwu-surface-muted);
+  font-size: 11.5px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+
+  &:hover {
+    background: var(--aiwu-primary-soft);
+    border-color: var(--aiwu-primary-border-strong);
+
+    .aiwu-citation-card__ext {
+      color: var(--aiwu-primary);
+      transform: translate(1px, -1px);
+    }
+  }
+
+  &__top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  &__idx {
+    color: var(--aiwu-primary);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  &__doc {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+    color: var(--aiwu-text);
+    font-weight: 600;
+  }
+
+  &__web-tag {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 3px;
+    background: var(--aiwu-primary-soft);
+    color: var(--aiwu-primary);
+    border: 1px solid var(--aiwu-primary-border);
+    flex-shrink: 0;
+  }
+
+  &__title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__ext {
+    font-size: 11px;
+    color: var(--aiwu-text-muted);
+    flex-shrink: 0;
+    transition: color 0.2s ease, transform 0.2s ease;
+  }
+
+  &__match {
+    color: var(--color-success, #52c41a);
+    font-size: 10.5px;
+    flex-shrink: 0;
+  }
+
+  &__excerpt {
+    margin-top: 4px;
+    color: var(--aiwu-text-secondary);
+    font-size: 11px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-all;
+  }
+}
+
+/* 触屏设备无 hover：附件删除按钮常显，保证可操作性 */
+@media (hover: none), (pointer: coarse) {
+  .aiwu-image-attachment .aiwu-thumb-remove {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .aiwu-user-image-card:hover,
+  .aiwu-image-attachment:hover {
+    transform: none;
+  }
+}
+

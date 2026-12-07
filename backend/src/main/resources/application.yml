@@ -58,7 +58,10 @@ spring:
       min-evictable-idle-time-millis: 300000
       keep-alive: true
   flyway:
-    enabled: true
+    # 关闭启动时自动迁移：表结构仍由 sql/ 目录脚本手工维护，启动过程不执行任何 DDL。
+    # 如需开启 Flyway 自动建表/升级，改回 true，且数据库账号必须具备
+    # performance_schema.user_variables_by_thread 的 SELECT 权限，否则启动即失败。
+    enabled: false
     locations: classpath:db/migration
     encoding: UTF-8
     # 存量库（已有表但无 flyway_schema_history）首次启动标记为 V1 已执行，

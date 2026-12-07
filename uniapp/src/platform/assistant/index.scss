@@ -1,0 +1,2 @@
+/** 公开样式出口：App.vue 仅引入模块根样式，不深导子域样式文件 */
+@use './chat/styles/ai-wu-assistant.scss';

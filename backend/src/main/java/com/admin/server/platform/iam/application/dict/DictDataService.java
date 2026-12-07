@@ -35,4 +35,7 @@ public interface DictDataService {
 
     /** 批量按类型编码拉取（供表单下拉） */
     Map<String, List<DictDataDO>> batchByTypes(List<String> dictTypes);
+
+    /** 刷新字典全量缓存（管理端手动触发） */
+    void refreshCache();
 }

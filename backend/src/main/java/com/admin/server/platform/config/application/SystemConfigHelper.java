@@ -389,7 +389,22 @@ public class SystemConfigHelper implements com.admin.server.platform.config.api.
             if (o == null) {
                 continue;
             }
-            long id = o instanceof Number ? ((Number) o).longValue() : Long.parseLong(String.valueOf(o));
+            long id;
+            if (o instanceof Number) {
+                id = ((Number) o).longValue();
+            } else {
+                // 配置是自由 JSON：JSON null 会被迭代为字符串 "null"，
+                // 手工编辑也可能混入空串或非数字内容，单条脏数据不应让整份配置读取失败
+                String text = String.valueOf(o).trim();
+                if (StrUtil.isBlank(text) || "null".equalsIgnoreCase(text)) {
+                    continue;
+                }
+                try {
+                    id = Long.parseLong(text);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+            }
             if (id > 0 && !ids.contains(id)) {
                 ids.add(id);
             }
