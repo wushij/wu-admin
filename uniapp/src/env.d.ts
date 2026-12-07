@@ -1,5 +1,4 @@
 /// <reference types="vite/client" />
-/// <reference path="../shims-uni.d.ts" />
 
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL: string
@@ -7,6 +6,8 @@ interface ImportMetaEnv {
   readonly VITE_APP_TITLE: string
   readonly VITE_APP_VERSION: string
   readonly VITE_APP_ENV: string
+  /** 可选：地球贴图 CDN/OSS 基址（例如 https://cdn.example.com/earth） */
+  readonly VITE_EARTH_TEXTURE_BASE?: string
   readonly UNI_PLATFORM: string
 }
 

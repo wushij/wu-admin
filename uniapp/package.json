@@ -1,6 +1,6 @@
 {
   "name": "uniapp",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "license": "Apache-2.0",
   "scripts": {
     "dev:custom": "uni -p",
@@ -36,7 +36,8 @@
     "build:quickapp-webview-huawei": "uni build -p quickapp-webview-huawei",
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union",
     "type-check": "vue-tsc --noEmit",
-    "lint": "eslint src --max-warnings 0"
+    "lint": "eslint src --max-warnings 0",
+    "test": "vitest run"
   },
   "dependencies": {
     "@climblee/uv-ui": "^1.1.20",
@@ -88,6 +89,7 @@
     "typescript": "^5.3.3",
     "typescript-eslint": "^8.72.1",
     "vite": "5.2.8",
+    "vitest": "^2.1.9",
     "vue-tsc": "^2.2.12"
   }
 }

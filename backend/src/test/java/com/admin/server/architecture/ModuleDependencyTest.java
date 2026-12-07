@@ -8,6 +8,10 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -15,6 +19,7 @@ import java.util.stream.Collectors;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 模块依赖架构守卫。
@@ -358,6 +363,114 @@ public class ModuleDependencyTest {
                 .should().dependOnClassesThat()
                 .resideInAPackage("com.admin.server.modules..")
                 .because("modules 目录已废除，业务与底座严禁再出现任何 legacy 包引用")
+                .allowEmptyShould(true)
+                .check(classes);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // 三、platform 分层滑移守卫
+    // ═══════════════════════════════════════════════════════════════════
+
+    /**
+     * 规则 ⑰：platform 应用层不得反向依赖接口层协议对象。
+     *
+     * <p>应用层应只表达用例与领域语言，不应认识 HTTP 的 ReqVO/RespVO；
+     * 否则同一用例无法被 MQ 消费者、定时任务或工具调用复用，且 VO 调整会直接波及应用层。</p>
+     *
+     * <p><b>存量处理：</b>当前 platform 六个上下文中仍有 55 个文件直接引用
+     * {@code interfaces.vo}，属于迁移期债务。本规则采用「显式基线」策略：
+     * 基线内的存量违规允许通过，任何<b>新增</b>违规立即失败。
+     * 每清理一批存量，请同步删减基线文件；清零后删除基线文件并改为直接断言。</p>
+     *
+     * <p>基线文件缺失时测试会生成当前快照并失败，避免基线与代码同时丢失后
+     * 规则被静默绕过。</p>
+     */
+    @Test
+    void platformApplicationMustNotDependOnInterfaces() throws IOException {
+        Path baselineFile = Path.of("src/test/resources/archunit/platform-application-to-interfaces.baseline");
+
+        Set<String> current = classes.stream()
+                .filter(ModuleDependencyTest::isPlatformApplication)
+                .flatMap(source -> source.getDirectDependenciesFromSelf().stream()
+                        .map(dependency -> dependency.getTargetClass())
+                        .filter(ModuleDependencyTest::isPlatformInterfaces)
+                        .map(target -> source.getName() + " -> " + target.getName()))
+                .collect(Collectors.toCollection(TreeSet::new));
+
+        assertNoNewClassDependencies(baselineFile, current,
+                "platform application → interfaces",
+                "应用层只能依赖应用 DTO 与端口，不得反向依赖 interfaces 的 VO/ReqVO");
+    }
+
+    private static boolean isPlatformApplication(JavaClass javaClass) {
+        String packageName = javaClass.getPackageName();
+        return packageName.startsWith("com.admin.server.platform.")
+                && hasPackageSegment(javaClass, "application");
+    }
+
+    private static boolean isPlatformInterfaces(JavaClass javaClass) {
+        String packageName = javaClass.getPackageName();
+        return packageName.startsWith("com.admin.server.platform.")
+                && hasPackageSegment(javaClass, "interfaces");
+    }
+
+    private static boolean hasPackageSegment(JavaClass javaClass, String segment) {
+        for (String part : javaClass.getPackageName().split("\\.")) {
+            if (part.equals(segment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 类级依赖基线断言：允许存量，禁止新增。
+     *
+     * <p>基线只记录「源类 → 目标类」，不记录方法签名与字段类型，
+     * 避免正常的方法重命名、参数调整引发无关误报。</p>
+     */
+    private void assertNoNewClassDependencies(Path baselineFile, Set<String> current,
+                                              String ruleName, String reason) throws IOException {
+        if (!Files.exists(baselineFile)) {
+            Files.createDirectories(baselineFile.getParent());
+            Files.write(baselineFile, current.stream().sorted().toList(), StandardCharsets.UTF_8);
+            fail("已生成存量基线 " + baselineFile.toAbsolutePath() + "，共 " + current.size()
+                    + " 条 " + ruleName + " 违规；请审查后提交到版本库");
+        }
+
+        Set<String> baseline = Files.readAllLines(baselineFile, StandardCharsets.UTF_8).stream()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                .collect(Collectors.toCollection(TreeSet::new));
+        Set<String> added = new TreeSet<>(current);
+        added.removeAll(baseline);
+        Set<String> removed = new TreeSet<>(baseline);
+        removed.removeAll(current);
+
+        assertTrue(added.isEmpty(),
+                "新增 " + ruleName + " 违规（" + reason + "）：\n" + String.join("\n", added)
+                        + (removed.isEmpty() ? "" : "\n以下存量已清理，可同步从基线删除：\n" + String.join("\n", removed)));
+    }
+
+    /**
+     * 规则 ⑱：platform 接口层不得依赖基础设施服务。
+     *
+     * <p>controller 允许以 PO 作为 CRUD 数据载体（与规则 ③ 的 platform 豁免同口径），
+     * 但缓存、DAO、Mapper 属于基础设施实现，必须经 application 收敛；
+     * 否则用例边界被绕过，缓存刷新、事务与审计逻辑会散落在 HTTP 层。</p>
+     *
+     * <p>converter 暂不纳入：当前 3 个 controller 使用 PO ↔ VO 转换器，
+     * 与 PO 载体属于同一豁免口径；后续可随 application DTO 收敛一并消解。</p>
+     */
+    @Test
+    void platformInterfacesMustNotDependOnInfrastructureServices() {
+        noClasses().that().resideInAnyPackage("com.admin.server.platform.*.interfaces..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage(
+                        "com.admin.server.platform.*.infrastructure.cache..",
+                        "com.admin.server.platform.*.infrastructure.persistence.dao..",
+                        "com.admin.server.platform.*.infrastructure.persistence.mapper..")
+                .because("controller 只能通过 application 触达基础设施，不得直接依赖缓存/DAO/Mapper")
                 .allowEmptyShould(true)
                 .check(classes);
     }

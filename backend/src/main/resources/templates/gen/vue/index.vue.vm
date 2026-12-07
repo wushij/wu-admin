@@ -130,13 +130,11 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import DictSelect from '@/components/DictSelect.vue'
-import DictTag from '@/components/DictTag.vue'
-import { preloadDicts } from '@/composables/useDict'
+import { DictSelect, DictTag, preloadDicts } from '@/platform/iam'
 import {
   page${className}, create${className}, update${className}, delete${className},
   type ${className}VO, type ${className}PageQuery,
-} from '@/api/${moduleName}/${businessName}'
+} from '../api'
 
 const loading = ref(false)
 const submitting = ref(false)

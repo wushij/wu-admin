@@ -28,10 +28,10 @@
 
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import IconFont from '@/components/base/IconFont/index.vue'
-import { TAB_BAR_ITEMS } from '@/constants/tabBar'
-import { useTabBarStore } from '@/store/tabBar'
-import { useMessageStore } from '@/store/message'
+import IconFont from '@/shared/ui/icons/IconFont.vue'
+import { TAB_BAR_ITEMS } from '@/app/layouts/tab-bar/constants'
+import { useTabBarStore } from '@/app/layouts/tab-bar/store'
+import { useMessageStore } from '@/platform/messaging'
 
 const tabBarStore = useTabBarStore()
 const messageStore = useMessageStore()

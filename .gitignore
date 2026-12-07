@@ -45,3 +45,6 @@ docs/
 
 # 本地 dev 服务日志（后端/前端/移动端启动输出）
 .dev-logs/
+
+# 本地 Agent Skills 与自定义规则（不上传 GitHub / Gitee）
+.agents/

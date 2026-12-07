@@ -1,0 +1,32 @@
+/**
+ * AI wu 助手 · 侧边栏抽屉视觉体系
+ *
+ * 结构与尺寸复刻 EduMind 全局助手（640px 标准抽屉 / 920px 宽屏研读台），
+ * 全部色彩、边框、阴影改为本项目语义化主题令牌，支持亮 / 暗双主题与换肤主色。
+ */
+
+.ai-wu-trigger-root,
+.ai-wu-drawer-overlay {
+  --aiwu-primary: var(--el-color-primary);
+  --aiwu-primary-strong: var(--el-color-primary-dark-2, var(--el-color-primary));
+  --aiwu-primary-soft: color-mix(in srgb, var(--el-color-primary) 9%, var(--color-bg-surface));
+  --aiwu-primary-soft-strong: color-mix(in srgb, var(--el-color-primary) 16%, var(--color-bg-surface));
+  --aiwu-primary-border: color-mix(in srgb, var(--el-color-primary) 26%, transparent);
+  --aiwu-primary-border-strong: color-mix(in srgb, var(--el-color-primary) 48%, transparent);
+  --aiwu-primary-glow: color-mix(in srgb, var(--el-color-primary) 20%, transparent);
+  --aiwu-surface: var(--color-bg-surface);
+  --aiwu-surface-elevated: var(--color-bg-elevated);
+  --aiwu-surface-muted: var(--color-bg-subtle);
+  --aiwu-text: var(--color-text-primary);
+  --aiwu-text-secondary: var(--color-text-secondary);
+  --aiwu-text-muted: var(--color-text-muted);
+  --aiwu-border: var(--color-border);
+  --aiwu-border-subtle: var(--color-border-subtle);
+  --aiwu-danger: var(--color-danger);
+  --aiwu-danger-soft: var(--color-danger-soft);
+  --aiwu-danger-border: var(--color-danger-border);
+  --aiwu-radius-panel: var(--radius-xl);
+  --aiwu-radius-card: var(--radius-lg);
+  --aiwu-shadow-panel: -12px 0 40px rgba(15, 23, 42, 0.14), -2px 0 16px var(--aiwu-primary-glow);
+}
+

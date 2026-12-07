@@ -11,7 +11,6 @@ import com.admin.server.platform.iam.interfaces.vo.DictDataCreateReqVO;
 import com.admin.server.platform.iam.interfaces.vo.DictDataRespVO;
 import com.admin.server.platform.iam.interfaces.vo.DictDataUpdateReqVO;
 import com.admin.server.platform.iam.infrastructure.persistence.po.DictDataDO;
-import com.admin.server.platform.iam.infrastructure.cache.DictCacheService;
 import com.admin.server.platform.iam.application.dict.DictDataService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -34,13 +33,12 @@ import java.util.stream.Collectors;
 public class DictDataController {
 
     private final DictDataService dictDataService;
-    private final DictCacheService dictCacheService;
 
     @PostMapping("/refresh-cache")
     @Operation(summary = "刷新字典 Redis 全量缓存")
     @RequirePermission("system:dict:list")
     public CommonResult<Boolean> refreshCache() {
-        dictCacheService.refreshAll();
+        dictDataService.refreshCache();
         return CommonResult.success(true);
     }
 

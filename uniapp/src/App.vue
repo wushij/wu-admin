@@ -7,21 +7,22 @@
 </template>
 
 <script setup lang="ts">
+import { ROUTES } from '@/shared/contracts/routes'
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app'
-import MessageNotification from '@/components/business/message/MessageNotification/index.vue'
-import H5BackButton from '@/components/base/H5BackButton/index.vue'
-import AiWuAssistant from '@/components/business/ai/AiWuAssistant/index.vue'
-import AppSnackbar from '@/components/base/AppSnackbar/index.vue'
-import AppLightbox from '@/components/base/AppLightbox/index.vue'
-import { useUserStore } from '@/store/user'
-import { useAppStore } from '@/store/app'
-import { setupRouteGuard, bootstrapSession } from '@/composables/nav/route-guard'
-import { ensureH5Favicon } from '@/utils/h5-document-head'
-import { hasToken } from '@/core/auth'
-import { shouldRedirectAuthedUserToHome } from '@/utils/nav/launch-route'
-import { startSessionServices } from '@/composables/base/useSessionServices'
-import { onMonitorAppHide, onMonitorAppShow } from '@/composables/monitor/useMonitorBackground'
-import { useMessageStore } from '@/store/message'
+import { MessageNotification } from '@/platform/messaging'
+import H5BackButton from '@/shared/nav/stack/H5BackButton.vue'
+import { AiWuAssistant } from '@/platform/assistant'
+import AppSnackbar from '@/shared/ui/feedback/AppSnackbar.vue'
+import AppLightbox from '@/shared/ui/feedback/AppLightbox.vue'
+import { useUserStore } from '@/shared/session/user.store'
+import { useAppStore } from '@/shared/site/app.store'
+import { setupRouteGuard, bootstrapSession } from '@/app/router/route-guard'
+import { ensureH5Favicon } from '@/shared/site/h5-head/document-head'
+import { hasToken } from '@/shared/security/token'
+import { shouldRedirectAuthedUserToHome } from '@/shared/nav/stack/launch-route'
+import { startSessionServices } from '@/app/bootstrap/session-services'
+import { onMonitorAppHide, onMonitorAppShow } from '@/platform/support'
+import { useMessageStore } from '@/platform/messaging'
 
 onLaunch(async () => {
   setupRouteGuard()
@@ -36,11 +37,11 @@ onLaunch(async () => {
 
   const userStore = useUserStore()
   if (hasToken()) {
-    await bootstrapSession(() => userStore.ensureUserLoaded() as Promise<any>)
+    await bootstrapSession(() => userStore.ensureUserLoaded() as unknown as Promise<void>)
     if (hasToken()) {
       startSessionServices()
       if (shouldRedirectAuthedUserToHome()) {
-        uni.switchTab({ url: '/pages/index/index' })
+        uni.switchTab({ url: ROUTES.TABS.HOME })
       }
     }
   }
@@ -65,11 +66,11 @@ onHide(() => {
 </script>
 
 <style lang="scss">
-@use '@/styles/reset.scss';
-@use '@/styles/iconfont.scss';
-@use '@/styles/module-themes.scss';
-@use '@/styles/common.scss';
-@use '@/styles/toast-h5.scss';
-@use '@/styles/chat-markdown-global.scss';
-@use '@/components/business/ai/AiWuAssistant/ai-wu-assistant.scss';
+@use '@/shared/styles/reset.scss';
+@use '@/shared/styles/iconfont.scss';
+@use '@/shared/styles/module-themes.scss';
+@use '@/shared/styles/common.scss';
+@use '@/shared/styles/toast-h5.scss';
+@use '@/shared/markdown/chat-markdown-global.scss';
+@use '@/platform/assistant/index.scss';
 </style>

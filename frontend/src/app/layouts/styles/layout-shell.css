@@ -1,0 +1,58 @@
+.layout-container {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  background: var(--color-bg-canvas);
+}
+
+.main-container {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.main-content {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-5) var(--space-5) var(--space-3);
+  background: var(--color-bg-canvas);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-content__body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 撑满型页面（如企业 IM）：高度锁定在内容区，由页面内部滚动，避免整页被内容撑高 */
+.main-content__body.is-fill-height {
+  flex: 1 1 0;
+  min-height: 0;
+  /* 允许页面用负 margin 抵消 main-content 的 padding 铺满，不能裁掉溢出绘制 */
+  overflow: visible;
+}
+
+.fade-enter-active {
+  transition: opacity 160ms var(--ease-out);
+}
+
+.fade-leave-active {
+  transition: opacity 80ms ease-out;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 768px) {
+  .main-content {
+    padding: var(--space-3);
+  }
+}

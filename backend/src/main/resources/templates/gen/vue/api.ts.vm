@@ -1,6 +1,6 @@
 #set($dollar = '$')
-import { get, post, put, del } from '@/utils/request'
-import type { PageQuery, PageResult } from '@/types/api'
+import { get, post, put, del } from '@/shared/http'
+import type { PageQuery, PageResult } from '@/shared/http/types'
 
 export interface ${className}VO {
   id?: number

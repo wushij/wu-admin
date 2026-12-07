@@ -1,0 +1,575 @@
+/* ==========================================================================
+   5. 消息视口与空状态
+   ========================================================================== */
+
+.aiwu-messages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  scrollbar-width: thin;
+  scrollbar-color: var(--aiwu-primary-border) transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--aiwu-primary-border);
+    border-radius: 3px;
+
+    &:hover {
+      background: var(--aiwu-primary-border-strong);
+    }
+  }
+}
+
+.aiwu-messages-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.aiwu-bottom-spacer {
+  height: 8px;
+  flex-shrink: 0;
+}
+
+.aiwu-empty {
+  margin: auto 0;
+  padding: 10px;
+  text-align: center;
+}
+
+.aiwu-empty-illustration {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aiwu-empty-orbit {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px dashed var(--aiwu-primary-border);
+
+  &--outer {
+    inset: 0;
+    animation: aiwu-dial-spin 24s linear infinite;
+  }
+
+  &--inner {
+    inset: 9px;
+    border-color: color-mix(in srgb, var(--aiwu-primary) 22%, transparent);
+    animation: aiwu-dial-spin 16s linear infinite reverse;
+  }
+}
+
+.aiwu-empty-core {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-circle);
+  background: var(--aiwu-surface);
+  border: 1.5px solid var(--aiwu-primary-border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px var(--aiwu-primary-glow);
+  overflow: hidden;
+  padding: 3px;
+}
+
+.aiwu-empty-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--aiwu-text);
+}
+
+.aiwu-empty-subtitle {
+  max-width: 380px;
+  margin: 0 auto 14px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--aiwu-text-secondary);
+}
+
+.aiwu-empty-presets {
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: var(--radius-card);
+  background: var(--aiwu-surface-muted);
+  border: 1px solid var(--aiwu-border);
+}
+
+.aiwu-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.aiwu-presets-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--aiwu-primary);
+
+  .el-icon {
+    font-size: 12px;
+  }
+}
+
+.aiwu-presets-hint {
+  font-size: 11px;
+  color: var(--aiwu-text-muted);
+}
+
+.aiwu-presets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aiwu-preset-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--aiwu-surface);
+  border: 1px solid var(--aiwu-border);
+  color: var(--aiwu-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+
+  .pill-star {
+    flex-shrink: 0;
+    color: var(--aiwu-primary);
+    font-size: 12px;
+  }
+
+  .pill-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pill-arrow {
+    flex-shrink: 0;
+    color: var(--aiwu-text-muted);
+    font-size: 13px;
+    transition:
+      transform var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--aiwu-primary-soft);
+      border-color: var(--aiwu-primary-border);
+      color: var(--aiwu-primary);
+      transform: translateX(3px);
+
+      .pill-arrow {
+        color: var(--aiwu-primary);
+        transform: translate(2px, -2px);
+      }
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* ==========================================================================
+   6. 消息行与气泡
+   ========================================================================== */
+
+.aiwu-message-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  min-width: 0;
+}
+
+.aiwu-message-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+
+  &.is-user {
+    justify-content: flex-end;
+  }
+
+  &.is-assistant {
+    justify-content: flex-start;
+  }
+}
+
+.aiwu-msg-avatar {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  border-radius: var(--radius-circle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+
+  &.is-ai {
+    background: linear-gradient(145deg, #101c38, #0c1222);
+    border: 1px solid rgba(22, 119, 255, 0.3);
+    box-shadow: 0 2px 8px rgba(22, 119, 255, 0.16);
+    padding: 3px;
+  }
+
+  &.is-user {
+    border: 1px solid var(--aiwu-border);
+    background: var(--aiwu-primary-soft-strong);
+    color: var(--aiwu-primary);
+    font-size: 12px;
+    font-weight: 600;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: var(--radius-circle);
+      display: block;
+    }
+  }
+}
+
+.aiwu-message-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aiwu-message-row.is-assistant .aiwu-message-col {
+  align-items: flex-start;
+  flex: 1;
+  max-width: calc(100% - 42px);
+}
+
+.aiwu-message-row.is-user .aiwu-message-col {
+  align-items: flex-end;
+  max-width: calc(100% - 44px);
+}
+
+.aiwu-bubble {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 12px 16px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow: visible;
+
+  &.is-user {
+    width: fit-content;
+    /* 主色与深空底色混合：亮色主题下接近深色主色，暗色主题下仍保持足够对比度承载白字 */
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--aiwu-primary) 58%, #0b1220),
+      color-mix(in srgb, var(--aiwu-primary) 40%, #0b1220)
+    );
+    color: #ffffff;
+    border-radius: 14px 2px 14px 14px;
+    box-shadow: 0 4px 14px var(--aiwu-primary-glow);
+  }
+
+  &.is-assistant {
+    width: 100%;
+    background: var(--aiwu-surface-elevated);
+    color: var(--aiwu-text);
+    border: 1px solid var(--aiwu-border);
+    border-radius: 2px 14px 14px 14px;
+    box-shadow: var(--shadow-xs);
+
+    &.is-streaming {
+      border-color: rgba(22, 119, 255, 0.4);
+      box-shadow: 0 0 14px rgba(22, 119, 255, 0.08);
+    }
+
+    &.is-error {
+      border-color: var(--aiwu-danger-border);
+      background: var(--aiwu-danger-soft);
+      color: var(--aiwu-danger);
+    }
+  }
+}
+
+/* 正在生成状态头（1:1 复刻 EduMind 全局助手） */
+.aiwu-meta-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(22, 119, 255, 0.08);
+
+  .sender-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--aiwu-text);
+  }
+
+  .streaming-badge-tag {
+    font-size: 11px;
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.18);
+    padding: 1px 8px;
+    border-radius: 999px;
+  }
+}
+
+html.dark .aiwu-meta-header {
+  border-bottom-color: var(--aiwu-border-subtle);
+
+  .streaming-badge-tag {
+    color: var(--aiwu-primary);
+    background: var(--aiwu-primary-soft);
+    border-color: var(--aiwu-primary-border);
+  }
+}
+
+.aiwu-bubble-text {
+  white-space: pre-wrap;
+}
+
+.aiwu-bubble.is-user :deep(.chat-md-content),
+.aiwu-bubble.is-user .chat-md-content {
+  color: #ffffff;
+
+  p,
+  li,
+  strong,
+  em,
+  h1,
+  h2,
+  h3,
+  h4,
+  blockquote {
+    color: #ffffff;
+  }
+
+  blockquote {
+    background: rgba(255, 255, 255, 0.14);
+    border-left-color: rgba(255, 255, 255, 0.7);
+  }
+
+  :not(pre) > code {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.24);
+  }
+
+  .table-wrap {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: rgba(0, 0, 0, 0.14);
+  }
+
+  th,
+  td {
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.24);
+    background: transparent;
+  }
+
+  th {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .katex,
+  .katex * {
+    color: #ffffff;
+  }
+}
+
+.aiwu-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+
+  i {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-circle);
+    background: var(--aiwu-primary);
+    animation: aiwu-bounce 1.2s ease-in-out infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+.aiwu-stream-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  margin-left: 3px;
+  vertical-align: middle;
+  background: var(--aiwu-primary);
+  animation: aiwu-blink 1s steps(2) infinite;
+}
+
+/* 消息操作栏 */
+.aiwu-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.9;
+
+  &.is-user {
+    justify-content: flex-end;
+  }
+
+  .aiwu-action-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--aiwu-text-muted);
+    font-size: 11px;
+    cursor: pointer;
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+
+    &:hover:not(:disabled) {
+      background: var(--aiwu-surface-muted);
+      border-color: var(--aiwu-border);
+      color: var(--aiwu-primary);
+    }
+
+    &--danger:hover:not(:disabled) {
+      background: var(--aiwu-danger-soft);
+      border-color: var(--aiwu-danger-border);
+      color: var(--aiwu-danger);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--aiwu-primary);
+      outline-offset: 1px;
+    }
+  }
+}
+
+/* 流式状态提示（工具调用 / 阶段提示） */
+.aiwu-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-left: 42px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--aiwu-primary-soft);
+  border: 1px solid var(--aiwu-primary-border);
+  color: var(--aiwu-primary);
+  font-size: 12px;
+  font-weight: 500;
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-circle);
+    background: currentColor;
+    animation: aiwu-bounce 1s ease-in-out infinite;
+  }
+}
+
+/* 回到底部 */
+.aiwu-scroll-fab {
+  position: absolute;
+  right: 24px;
+  bottom: 96px;
+  z-index: 20;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-circle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--aiwu-surface-elevated) 96%, transparent);
+  border: 1px solid var(--aiwu-primary-border);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    transform: translateY(-2px);
+    background: var(--aiwu-primary-soft);
+    border-color: var(--aiwu-primary-border-strong);
+  }
+
+  svg {
+    width: 20px;
+    height: 20px;
+
+    circle {
+      fill: var(--aiwu-surface-elevated);
+    }
+
+    path {
+      stroke: var(--aiwu-primary);
+      stroke-width: 2.2;
+      fill: none;
+    }
+  }
+}
+

@@ -8,7 +8,9 @@
 set -e
 
 APP_NAME="wu-admin-backend"
-JAR_PATH="backend/target/backend-1.0.0.jar"
+# 产物名由 backend/pom.xml 的 <finalName>${project.artifactId}</finalName> 决定，
+# 恒为 backend.jar，不随项目版本号变化，升级版本时无需修改此处。
+JAR_PATH="backend/target/backend.jar"
 LOG_DIR="data/logs"
 PID_FILE="data/backend.pid"
 

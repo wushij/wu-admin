@@ -1,0 +1,114 @@
+/* ==========================================================================
+   9. 动效
+   ========================================================================== */
+
+@keyframes aiwu-dial-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes aiwu-sparkle-rotate {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.2) rotate(180deg);
+  }
+  100% {
+    transform: scale(1) rotate(360deg);
+  }
+}
+
+@keyframes aiwu-aurora-pulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes aiwu-ping-dot {
+  from {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes aiwu-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes aiwu-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aiwu-aurora-ring,
+  .aiwu-compass-dial,
+  .aiwu-compass-star,
+  .aiwu-streaming-dot,
+  .aiwu-typing i,
+  .aiwu-status-pill .status-dot,
+  .aiwu-empty-orbit,
+  .aiwu-trigger-tip .tip-star {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   10. 触发器提示过渡 / 禁用态 / 移动端工具条
+   ========================================================================== */
+
+.aiwu-tip-fade-enter-active,
+.aiwu-tip-fade-leave-active {
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.aiwu-tip-fade-enter-from,
+.aiwu-tip-fade-leave-to {
+  opacity: 0;
+  transform: translateX(8px) scale(0.92);
+}
+
+.aiwu-header-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+
+  &:hover {
+    background: transparent;
+    color: var(--aiwu-text-secondary);
+  }
+}
+

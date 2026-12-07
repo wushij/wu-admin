@@ -1,0 +1,168 @@
+/* ==========================================================================
+   11. Mermaid 全屏查看器
+   ========================================================================== */
+
+.aiwu-viewer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-lightbox, 2800);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, #020617 82%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.aiwu-viewer {
+  display: flex;
+  flex-direction: column;
+  width: min(1200px, 100%);
+  height: min(86vh, 900px);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--el-color-primary) 30%, transparent);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.aiwu-viewer-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
+.aiwu-viewer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.aiwu-viewer-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-surface);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+
+    &:hover:not(:disabled) {
+      background: var(--el-color-primary-light-9);
+      border-color: var(--el-color-primary-light-7);
+      color: var(--el-color-primary);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    &.is-close:hover {
+      background: var(--color-danger-soft);
+      border-color: var(--color-danger-border);
+      color: var(--color-danger);
+    }
+  }
+}
+
+.aiwu-viewer-scale {
+  min-width: 44px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiwu-viewer-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+  background:
+    radial-gradient(circle at 1px 1px, var(--color-border) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--color-bg-canvas);
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.aiwu-viewer-canvas {
+  transform-origin: center center;
+  transition: transform 0.12s var(--ease-out);
+  will-change: transform;
+
+  svg {
+    display: block;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto;
+  }
+}
+
+.aiwu-viewer-empty {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.aiwu-viewer-fade-enter-active,
+.aiwu-viewer-fade-leave-active {
+  transition: opacity var(--duration-normal) var(--ease-out);
+}
+
+.aiwu-viewer-fade-enter-from,
+.aiwu-viewer-fade-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 767px) {
+  .aiwu-wide-toggle {
+    display: none;
+  }
+
+  .aiwu-viewer-overlay {
+    padding: 12px;
+  }
+
+  .aiwu-viewer {
+    width: 100%;
+    height: 92dvh;
+  }
+
+  .aiwu-viewer-head {
+    padding: 8px 12px;
+  }
+
+  .aiwu-viewer-title {
+    font-size: 12px;
+  }
+}
+

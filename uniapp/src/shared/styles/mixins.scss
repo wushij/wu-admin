@@ -1,0 +1,238 @@
+@use '@/shared/styles/variables.scss' as *;
+
+@mixin hero-gradient-dashboard {
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 45%, #7c3aed 100%);
+}
+
+@mixin hero-gradient-profile {
+  background: linear-gradient(135deg, #4338ca 0%, #6366f1 55%, #8b5cf6 100%);
+}
+
+@mixin hero-dot-pattern {
+  position: relative;
+  overflow: hidden;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+    background-size: 24rpx 24rpx;
+    pointer-events: none;
+  }
+}
+
+@mixin glass-bar {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: $radius-lg;
+  backdrop-filter: blur(20px);
+}
+
+@mixin auth-submit-gradient {
+  background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 50%, #6366f1 100%);
+  color: #f8f7ff;
+}
+
+/** 认证主操作长圆胶囊按钮（1:1 复刻 PC 端浅柔紫明珠胶囊） */
+@mixin auth-pearl-primary-btn {
+  border-radius: 9999rpx;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(238, 242, 255, 0.96) 52%,
+    rgba(243, 232, 255, 0.96) 100%
+  );
+  border: 3rpx solid rgba(99, 102, 241, 0.42);
+  color: #4338ca;
+  box-shadow:
+    0 12rpx 36rpx rgba(99, 102, 241, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/** 认证辅助/注册/切换胶囊按钮（1:1 复刻 PC 端浅柔冰蓝薄荷明珠胶囊） */
+@mixin auth-pearl-ice-btn {
+  border-radius: 9999rpx;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(240, 249, 255, 0.96) 55%,
+    rgba(236, 253, 245, 0.96) 100%
+  );
+  border: 2rpx solid rgba(14, 165, 233, 0.42);
+  color: #0369a1;
+  box-shadow:
+    0 8rpx 28rpx rgba(14, 165, 233, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/** 认证页玻璃卡片外框（1:1 复刻 PC auth-glass-form.css） */
+@mixin auth-glass-form-shell {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 48rpx 112rpx rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: transparent;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+/** 毛玻璃背景层（独立层以保证 H5 backdrop-filter 生效） */
+@mixin auth-glass-form-backdrop {
+  background: rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+}
+
+/** 深空玻璃态复选框（H5 复刻 PC auth-glass-form.css；小程序同步圆角与缩放） */
+@mixin auth-glass-checkbox {
+  /* #ifdef H5 */
+  :deep(.uni-checkbox-input) {
+    width: 32rpx !important;
+    height: 32rpx !important;
+    border-radius: 10rpx !important;
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    transition: background-color 0.18s ease, border-color 0.18s ease;
+  }
+
+  :deep(.uni-checkbox-input.uni-checkbox-input-checked) {
+    background-color: rgba(248, 250, 252, 0.92) !important;
+    border-color: rgba(248, 250, 252, 0.92) !important;
+    color: #0f172a !important;
+  }
+
+  :deep(.uni-checkbox-input.uni-checkbox-input-checked::before) {
+    color: #0f172a !important;
+    font-size: 24rpx !important;
+  }
+  /* #endif */
+}
+
+@mixin card-elevated {
+  background: $color-bg-card;
+  border-radius: $radius-lg;
+  border: 1px solid $color-border-light;
+  box-shadow: $shadow-elevated;
+}
+
+@mixin text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin module-icon-gradient($from, $to) {
+  background: linear-gradient(135deg, $from, $to);
+}
+
+/* 跨模块浅蓝渐变页面与深色 Hero 公共混入（原 mine.scss 归并，由 Vite additionalData 全局注入） */
+@mixin mine-page-bg {
+  min-height: 100vh;
+  background: linear-gradient(180deg, #eef2ff 0%, $color-bg-page 280rpx, $color-bg-page 100%);
+  box-sizing: border-box;
+}
+
+@mixin mine-card {
+  background: $color-bg-card;
+  border-radius: $radius-xl;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 12rpx 40rpx rgba(79, 70, 229, 0.06);
+}
+
+@mixin mine-section-title {
+  display: block;
+  margin-bottom: 16rpx;
+  padding: 0 8rpx;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  color: $color-text-secondary;
+}
+
+@mixin mine-primary-btn {
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: $radius-full;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #818cf8 100%);
+  color: #fff;
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  border: none;
+  box-shadow: 0 12rpx 32rpx rgba(79, 70, 229, 0.28);
+  transition: transform $duration-fast $ease-out, opacity $duration-fast ease;
+
+  &:active {
+    transform: scale(0.98);
+    opacity: 0.92;
+  }
+
+  &::after {
+    border: none;
+  }
+}
+
+@mixin mine-dark-hero-shell {
+  position: relative;
+  margin-bottom: $card-gap;
+  border-radius: $radius-xl;
+  overflow: hidden;
+  background: linear-gradient(135deg, #010710 0%, #0f1a2e 55%, #1a1040 100%);
+  box-shadow: 0 12rpx 40rpx rgba(0, 0, 0, 0.14);
+}
+
+@mixin mine-dark-hero-pattern {
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.8) 1px, transparent 1px);
+  background-size: 32rpx 32rpx;
+  pointer-events: none;
+}
+
+@mixin mine-dark-hero-glow($color: rgba(99, 102, 241, 0.28)) {
+  position: absolute;
+  top: -30%;
+  right: -8%;
+  width: 260rpx;
+  height: 260rpx;
+  background: radial-gradient(circle, $color 0%, transparent 70%);
+  pointer-events: none;
+}
+
+@mixin mine-dark-hero-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 32rpx 28rpx;
+}
+
+@mixin mine-dark-hero-text {
+  flex: 1;
+  min-width: 0;
+}
+
+@mixin mine-dark-hero-title {
+  display: block;
+  font-size: $font-size-xl;
+  font-weight: $font-weight-bold;
+  color: #fff;
+  line-height: 1.3;
+}
+
+@mixin mine-dark-hero-sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: $font-size-sm;
+  color: rgba(255, 255, 255, 0.58);
+  line-height: 1.45;
+}
+
+@mixin mine-dark-hero-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
