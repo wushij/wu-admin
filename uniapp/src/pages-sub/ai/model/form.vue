@@ -227,7 +227,7 @@ import ListLoading from '@/components/base/ListLoading/index.vue'
 import FormCell from '@/components/base/FormCell/index.vue'
 import PageFooter from '@/components/base/PageFooter/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
-import { showActionSheet, showConfirm } from '@/utils/app-dialog'
+import { showActionSheet, showConfirm } from '@/composables/ui/dialog'
 import {
   getAiModel,
   createAiModel,

@@ -126,7 +126,7 @@
 import { ref } from 'vue'
 import type { TableInstance } from 'element-plus'
 import type { MenuVO } from '@/api/system/menu'
-import { resolveMenuIcon } from '@/utils/menu-icon'
+import { resolveMenuIcon } from '@/components/ui/menu-icons'
 import { menuNodeHasChildren } from '@/utils/menu-tree'
 import { menuTypeMeta } from '../constants/menuMeta'
 

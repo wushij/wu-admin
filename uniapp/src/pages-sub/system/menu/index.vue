@@ -89,7 +89,7 @@ import PermissionBlock from '@/components/base/PermissionBlock/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import { useModulePermission } from '@/composables/base/useModulePermission'
 import { deleteMenu, getMenuList } from '@/api/system/menu'
-import { showConfirm, showActionSheet } from '@/utils/app-dialog'
+import { showConfirm, showActionSheet } from '@/composables/ui/dialog'
 import type { IconName } from '@/constants/iconfont'
 import type { MenuVO } from '@/types/system'
 

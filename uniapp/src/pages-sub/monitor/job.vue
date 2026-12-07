@@ -159,7 +159,7 @@ import { useAppDialogBackPress } from '@/composables/base/useAppDialogBackPress'
 import { usePageList } from '@/composables/base/usePageList'
 import { useListPageShowRefresh } from '@/composables/base/useListPageShowRefresh'
 import { useModulePermission } from '@/composables/base/useModulePermission'
-import { showConfirm } from '@/utils/app-dialog'
+import { showConfirm } from '@/composables/ui/dialog'
 import { showSuccessToast } from '@/utils/app-toast'
 import {
   getJobPage,

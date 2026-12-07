@@ -1,6 +1,6 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { useUserStore } from '@/store/user'
-import { resolveMenuIcon } from '@/utils/menu-icon'
+import { resolveMenuIcon } from '@/components/ui/menu-icons'
 import { buildSidebarMenuTree, type MenuNode } from '@/utils/menu-tree'
 import type { Component } from 'vue'
 

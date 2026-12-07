@@ -104,10 +104,10 @@ import { usePermission } from '@/composables/base/usePermission'
 import { useUserStore } from '@/store/user'
 import { useMessageStore } from '@/store/message'
 import { getDictLabel, getDictOptions, preloadDicts } from '@/composables/base/useDict'
-import { showConfirm, showActionSheet } from '@/utils/app-dialog'
+import { showConfirm, showActionSheet } from '@/composables/ui/dialog'
 import { DICT_TYPE } from '@/constants/dict'
 import { formatDateTime } from '@/utils/display/format'
-import { navigateToFallback } from '@/utils/nav/navigate-back'
+import { navigateToFallback } from '@/composables/nav/navigate-back'
 import type { TicketCommentVO, TicketVO } from '@/types/system'
 
 const ticket = ref<TicketVO | null>(null)

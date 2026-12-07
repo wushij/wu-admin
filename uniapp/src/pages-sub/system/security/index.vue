@@ -265,7 +265,7 @@ import {
   type RiskSubjectPageQuery,
 } from '@/api/system/security'
 import { formatDateTime } from '@/utils/display/format'
-import { showActionSheet, showConfirm } from '@/utils/app-dialog'
+import { showActionSheet, showConfirm } from '@/composables/ui/dialog'
 import { showSuccessToast } from '@/utils/app-toast'
 
 const { allowed, hasPerm } = useModulePermission('system:security:query')

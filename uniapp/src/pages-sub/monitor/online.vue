@@ -63,7 +63,7 @@ import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import { getOnlineUserList, forceLogoutOnlineUser } from '@/api/monitor/online'
 import { useModulePermission } from '@/composables/base/useModulePermission'
 import { setOnlineUserDetail } from '@/utils/online-detail-cache'
-import { showConfirm } from '@/utils/app-dialog'
+import { showConfirm } from '@/composables/ui/dialog'
 import { formatDateTime } from '@/utils/display/format'
 import type { OnlineUser } from '@/types/system'
 

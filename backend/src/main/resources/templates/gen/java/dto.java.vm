@@ -1,0 +1,32 @@
+package com.admin.server.business.${moduleName}.application.dto.${businessName};
+
+import lombok.Data;
+import java.time.LocalDateTime;
+#if($hasBigDecimal)
+import java.math.BigDecimal;
+#end
+#if($hasLocalDate)
+import java.time.LocalDate;
+#end
+
+/**
+ * ${functionName} 应用层传输对象（隔离持久化对象 PO，防止泄露到接口层）。
+ */
+@Data
+public class ${className}DTO {
+
+    /** 主键 */
+    private ${pkColumn.javaType} id;
+#foreach($column in $columns)
+#if(!$baseFields.contains($column.javaField) && $column.javaField != "id")
+    /** $column.columnComment */
+    private $column.javaType $column.javaField;
+
+#end
+#end
+    /** 创建时间 */
+    private LocalDateTime createTime;
+
+    /** 更新时间 */
+    private LocalDateTime updateTime;
+}

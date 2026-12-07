@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core.service;
+import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.Resource;
@@ -18,6 +19,7 @@ import java.time.Duration;
  * <p>IP 维度只做请求频率兜底，真正的防爆破依赖主体维度的失败次数。</p>
  */
 @Component
+@RequiredArgsConstructor
 public class VerificationCodeGuard {
 
     private static final String FAIL_KEY_PREFIX = "auth:verify:fail:";
@@ -30,8 +32,7 @@ public class VerificationCodeGuard {
     /** 同一 IP 每分钟允许的验证请求上限 */
     private static final int MAX_ATTEMPTS_PER_IP_MINUTE = 20;
 
-    @Resource
-    private RedissonClient redissonClient;
+    private final RedissonClient redissonClient;
 
     /**
      * IP 维度请求频率兜底。

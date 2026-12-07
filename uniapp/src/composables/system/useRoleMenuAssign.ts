@@ -1,7 +1,7 @@
 import { ref, computed } from 'vue'
 import { getMenuList } from '@/api/system/menu'
 import { getRoleMenuIds, assignRoleMenu } from '@/api/system/role'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import { buildMenuTree, collectMenuNodeIds } from '@/utils/tree/menu-tree'
 import type { MenuVO } from '@/types/system'
 

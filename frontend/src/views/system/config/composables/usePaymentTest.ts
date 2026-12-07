@@ -1,13 +1,15 @@
 import { ref, watch, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { testPayment, getPayOrderStatus } from '@/api/system/config'
-import { getErrorMessage } from '@/utils/axiosError'
+import { getErrorMessage, isErrorToastShown } from '@/utils/axiosError'
+import type { PayOrderRecord } from '@/types/config'
 
-export function usePaymentTest(isDirty: () => boolean) {
+export function usePaymentTest(isDirty: () => boolean, onOrderChanged?: () => void) {
   const paymentTesting = ref(false)
   const showPaymentModal = ref(false)
   const payOrderStatus = ref('PENDING')
   const payStatusRefreshing = ref(false)
+  const currentPayOrder = ref<PayOrderRecord | null>(null)
   const paymentResult = ref({
     type: '' as 'wechat' | 'alipay' | '',
     orderNo: '',
@@ -17,7 +19,10 @@ export function usePaymentTest(isDirty: () => boolean) {
   let payPollTimer: ReturnType<typeof setInterval> | null = null
 
   function stopPayPolling() {
-    if (payPollTimer) { clearInterval(payPollTimer); payPollTimer = null }
+    if (payPollTimer) {
+      clearInterval(payPollTimer)
+      payPollTimer = null
+    }
   }
 
   async function pollPayOrderStatus(manual = false) {
@@ -25,10 +30,19 @@ export function usePaymentTest(isDirty: () => boolean) {
     if (manual) payStatusRefreshing.value = true
     try {
       const res = await getPayOrderStatus(paymentResult.value.orderNo)
-      payOrderStatus.value = res.data?.status || 'PENDING'
-      if (payOrderStatus.value === 'PAID') {
+      const record = res.data
+      if (record) {
+        currentPayOrder.value = record
+        payOrderStatus.value = record.status || 'PENDING'
+      } else {
+        payOrderStatus.value = 'PENDING'
+      }
+      if (payOrderStatus.value !== 'PENDING') {
         stopPayPolling()
-        ElMessage.success('支付成功')
+        onOrderChanged?.()
+        if (payOrderStatus.value === 'PAID') {
+          ElMessage.success('支付成功')
+        }
       } else if (manual) {
         ElMessage.info('尚未检测到支付成功，请确认已扫码付款后再试')
       }
@@ -51,24 +65,49 @@ export function usePaymentTest(isDirty: () => boolean) {
   onUnmounted(stopPayPolling)
 
   async function handleTestPayment(type: 'wechat' | 'alipay') {
-    if (isDirty()) { ElMessage.warning('请先保存支付配置，再生成测试订单'); return }
+    if (isDirty()) {
+      ElMessage.warning('请先保存支付配置，再生成测试订单')
+      return
+    }
     paymentTesting.value = true
     try {
       const res = await testPayment(type)
       paymentResult.value = {
-        type, orderNo: res.data.orderNo,
-        qrcode: res.data.qrcode || '', payUrl: res.data.payUrl || '',
+        type,
+        orderNo: res.data.orderNo,
+        qrcode: res.data.qrcode || '',
+        payUrl: res.data.payUrl || '',
+      }
+      currentPayOrder.value = {
+        orderNo: res.data.orderNo,
+        payType: type,
+        status: 'PENDING',
+        amount: '0.01',
+        amountCents: 1,
+        refundedCents: 0,
+        refundableCents: 1,
+        refundable: false,
       }
       showPaymentModal.value = true
+      onOrderChanged?.()
     } catch (e) {
-      ElMessage.error(getErrorMessage(e) || '创建测试订单失败')
+      if (!isErrorToastShown(e)) {
+        ElMessage.error(getErrorMessage(e) || '创建测试订单失败')
+      }
     } finally {
       paymentTesting.value = false
     }
   }
 
   return {
-    paymentTesting, showPaymentModal, payOrderStatus, payStatusRefreshing,
-    paymentResult, pollPayOrderStatus, handleTestPayment,
+    paymentTesting,
+    showPaymentModal,
+    payOrderStatus,
+    payStatusRefreshing,
+    currentPayOrder,
+    paymentResult,
+    stopPayPolling,
+    pollPayOrderStatus,
+    handleTestPayment,
   }
 }

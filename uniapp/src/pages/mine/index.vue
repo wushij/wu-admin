@@ -50,7 +50,7 @@ import { useMessageStore } from '@/store/message'
 import { useTabBarPage } from '@/composables/base/useTabBarPage'
 import { useMinePage } from '@/composables/profile/useMinePage'
 import { useMineMenu } from '@/composables/profile/useMineMenu'
-import { showConfirm } from '@/utils/app-dialog'
+import { showConfirm } from '@/composables/ui/dialog'
 
 useTabBarPage(3)
 

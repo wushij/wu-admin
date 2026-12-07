@@ -22,9 +22,8 @@
             <el-input
               v-model="draft.tavily.apiKey"
               type="password"
-              show-password
               autocomplete="new-password"
-              placeholder="请输入 Tavily API Key（如 tvly-dev-...，留空或保持掩码则沿用原密钥）"
+              :placeholder="secretPlaceholder(props.secretConfigured?.['thirdParty.tavily.apiKey'], ' Tavily API Key', '请输入 Tavily API Key（如 tvly-dev-...）')"
               :disabled="!canEdit"
             />
             <el-button
@@ -297,6 +296,7 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import { queryTavilyUsage, testCustomWebSearchEngine } from '@/api/system/config'
 import type { ConfigGroupMap, CustomWebSearchEngine, TavilyUsageVO } from '@/types/config'
 import { getErrorMessage } from '@/utils/axiosError'
+import { secretPlaceholder } from '@/utils/secret'
 import CustomWebSearchDialog from './CustomWebSearchDialog.vue'
 
 const draft = defineModel<ConfigGroupMap['thirdParty']>('draft', { required: true })
@@ -304,6 +304,7 @@ const draft = defineModel<ConfigGroupMap['thirdParty']>('draft', { required: tru
 const props = defineProps<{
   canEdit: boolean
   activeCollapse?: string[]
+  secretConfigured?: Record<string, boolean>
 }>()
 
 const dialogVisible = ref(false)

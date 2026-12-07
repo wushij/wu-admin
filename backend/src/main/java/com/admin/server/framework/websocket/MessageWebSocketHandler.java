@@ -14,12 +14,24 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * WebSocket 通道处理器。
+ *
+ * <p><b>只负责通道能力</b>：连接管理、心跳、上下线广播、按用户投递。
+ * 公告、聊天、正在输入等业务载荷由 {@code platform/messaging} 自己拼 JSON 后调用
+ * {@link #sendToUser} / {@link #broadcast}，框架层不包含任何业务语义。</p>
+ */
 @Slf4j
 @Component
 public class MessageWebSocketHandler extends TextWebSocketHandler {
 
     private static final Map<Long, java.util.Set<WebSocketSession>> ONLINE_SESSIONS = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final WebSocketCryptoSupport cryptoSupport;
+
+    public MessageWebSocketHandler(WebSocketCryptoSupport cryptoSupport) {
+        this.cryptoSupport = cryptoSupport;
+    }
 
     @Override
     public void afterConnectionEstablished(@NonNull WebSocketSession session) {
@@ -39,23 +51,38 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
         if (isFirstSession) {
             broadcastPresence(userId, true);
         }
-        log.info("WS connected userId={}, userSessions={}, onlineUsers={}", userId, sessions.size(), ONLINE_SESSIONS.size());
+        log.info("WS connected userId={}, clientId={}, encrypted={}, userSessions={}, onlineUsers={}",
+                userId,
+                session.getAttributes().get("clientId"),
+                session.getAttributes().get(WebSocketCryptoSupport.ATTR_SM4_KEY) != null,
+                sessions.size(), ONLINE_SESSIONS.size());
     }
 
     @Override
     protected void handleTextMessage(@NonNull WebSocketSession session, @NonNull TextMessage message) {
         try {
-            var node = objectMapper.readTree(message.getPayload());
+            // 入站信封消息先解密；解密失败返回 null，直接丢弃，不回退明文解析
+            String decryptedPayload = cryptoSupport.decrypt(session.getAttributes(), message.getPayload());
+            if (decryptedPayload == null) {
+                return;
+            }
+            var node = objectMapper.readTree(decryptedPayload);
             String type = node.path("type").asText();
             if ("ping".equals(type)) {
                 sendJson(session, Map.of("type", "pong"));
                 return;
             }
             if ("typing".equals(type)) {
+                // typing 属于通道层协议（心跳类），直接在此拼装，避免框架反向依赖业务模块
                 Long fromUserId = getUserId(session);
                 long toUserId = node.path("toUserId").asLong(0);
                 if (fromUserId != null && toUserId > 0 && !fromUserId.equals(toUserId)) {
-                    sendTypingPayload(toUserId, fromUserId);
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("type", "typing");
+                    payload.put("fromUserId", fromUserId);
+                    payload.put("active", true);
+                    payload.put("time", System.currentTimeMillis());
+                    sendToUser(toUserId, objectMapper.writeValueAsString(payload));
                 }
             }
         } catch (Exception e) {
@@ -84,6 +111,9 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    /**
+     * 向指定用户的所有在线会话投递消息。
+     */
     public void sendToUser(Long userId, String json) {
         java.util.Set<WebSocketSession> sessions = ONLINE_SESSIONS.get(userId);
         if (sessions != null && !sessions.isEmpty()) {
@@ -95,69 +125,15 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    public void sendNotice(Long userId, Long announceId, String title, String content) {
-        try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("type", "notice");
-            payload.put("title", title != null ? title : "");
-            payload.put("content", content != null ? content : "");
-            payload.put("time", System.currentTimeMillis());
-            if (announceId != null) {
-                payload.put("announceId", announceId);
+    /**
+     * 向全部在线用户广播。
+     */
+    public void broadcast(String json) {
+        ONLINE_SESSIONS.values().forEach(sessions -> {
+            if (sessions != null) {
+                sessions.forEach(s -> sendRaw(s, json));
             }
-            String json = objectMapper.writeValueAsString(payload);
-            if (userId == null) {
-                broadcast(json);
-            } else {
-                sendToUser(userId, json);
-            }
-        } catch (Exception e) {
-            log.error("sendNotice failed", e);
-        }
-    }
-
-    public void sendChatPayload(Long receiverId, Map<String, Object> payload) {
-        try {
-            payload.put("type", "chat");
-            payload.put("time", System.currentTimeMillis());
-            sendToUser(receiverId, objectMapper.writeValueAsString(payload));
-        } catch (Exception e) {
-            log.error("sendChatPayload failed", e);
-        }
-    }
-
-    public void sendGroupChatPayload(Long userId, Map<String, Object> payload) {
-        try {
-            if (!payload.containsKey("type")) {
-                payload.put("type", "groupChat");
-            }
-            payload.put("time", System.currentTimeMillis());
-            sendToUser(userId, objectMapper.writeValueAsString(payload));
-        } catch (Exception e) {
-            log.error("sendGroupChatPayload failed", e);
-        }
-    }
-
-    public void sendTypingPayload(Long toUserId, Long fromUserId) {
-        sendTypingPayload(toUserId, fromUserId, true);
-    }
-
-    /** active=false 时通知对方停止显示「正在输入」 */
-    public void sendTypingStopPayload(Long toUserId, Long fromUserId) {
-        sendTypingPayload(toUserId, fromUserId, false);
-    }
-
-    private void sendTypingPayload(Long toUserId, Long fromUserId, boolean active) {
-        try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("type", "typing");
-            payload.put("fromUserId", fromUserId);
-            payload.put("active", active);
-            payload.put("time", System.currentTimeMillis());
-            sendToUser(toUserId, objectMapper.writeValueAsString(payload));
-        } catch (Exception e) {
-            log.error("sendTypingPayload failed", e);
-        }
+        });
     }
 
     public boolean isOnline(Long userId) {
@@ -171,14 +147,6 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
             }
         }
         return false;
-    }
-
-    private void broadcast(String json) {
-        ONLINE_SESSIONS.values().forEach(sessions -> {
-            if (sessions != null) {
-                sessions.forEach(s -> sendRaw(s, json));
-            }
-        });
     }
 
     /** 通知其他在线用户：某人上线/下线（企业 IM 联系人列表实时状态） */
@@ -210,7 +178,9 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     private void sendRaw(WebSocketSession session, String json) {
         if (session != null && session.isOpen() && json != null) {
             try {
-                session.sendMessage(new TextMessage(json));
+                // 连接握手时已绑定会话 SM4 密钥；无密钥时加密方法原样返回明文
+                String payload = cryptoSupport.encrypt(session.getAttributes(), json);
+                session.sendMessage(new TextMessage(payload));
             } catch (IOException e) {
                 log.warn("WS send failed", e);
             }

@@ -1,0 +1,98 @@
+package com.admin.server.business.${moduleName}.infrastructure.persistence.dao.${businessName};
+
+import com.admin.server.business.${moduleName}.infrastructure.persistence.mapper.${businessName}.${className}Mapper;
+import com.admin.server.business.${moduleName}.infrastructure.persistence.po.${businessName}.${className}PO;
+import com.admin.server.common.core.PageResult;
+import com.admin.server.common.exception.BusinessException;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
+#if($hasBigDecimal)
+import java.math.BigDecimal;
+#end
+#if($hasLocalDateTime)
+import java.time.LocalDateTime;
+#end
+#if($hasLocalDate)
+import java.time.LocalDate;
+#end
+
+/**
+ * ${functionName} 持久化适配。
+ *
+ * <p>本类只操作 PO：PO 允许在 application 层作为编排载体，但严禁泄露到
+ * interfaces / api / domain 层。</p>
+ */
+@Repository
+@RequiredArgsConstructor
+public class ${className}Dao {
+
+    private final ${className}Mapper ${classname}Mapper;
+
+    public PageResult<${className}PO> page(Integer pageNo, Integer pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaType $column.javaField#end#end) {
+        Page<${className}PO> page = new Page<>(pageNo, pageSize);
+        LambdaQueryWrapper<${className}PO> wrapper = new LambdaQueryWrapper<>();
+#foreach($column in $columns)
+#if($column.isQuery == 1)
+#set($getter = "${className}PO::get${column.javaField.substring(0,1).toUpperCase()}${column.javaField.substring(1)}")
+#if($column.javaType == 'String')
+        if (StringUtils.hasText($column.javaField)) {
+#if($column.queryType == 'LIKE')
+            wrapper.like($getter, $column.javaField);
+#elseif($column.queryType == 'NE')
+            wrapper.ne($getter, $column.javaField);
+#elseif($column.queryType == 'GT')
+            wrapper.gt($getter, $column.javaField);
+#elseif($column.queryType == 'LT')
+            wrapper.lt($getter, $column.javaField);
+#else
+            wrapper.eq($getter, $column.javaField);
+#end
+        }
+#else
+        if ($column.javaField != null) {
+#if($column.queryType == 'NE')
+            wrapper.ne($getter, $column.javaField);
+#elseif($column.queryType == 'GT')
+            wrapper.gt($getter, $column.javaField);
+#elseif($column.queryType == 'LT')
+            wrapper.lt($getter, $column.javaField);
+#elseif($column.queryType == 'LIKE')
+            wrapper.like($getter, $column.javaField);
+#else
+            wrapper.eq($getter, $column.javaField);
+#end
+        }
+#end
+#end
+#end
+        wrapper.orderByDesc(${className}PO::getId);
+        Page<${className}PO> result = ${classname}Mapper.selectPage(page, wrapper);
+        return PageResult.of(result.getRecords(), result.getTotal());
+    }
+
+    public ${className}PO findById(${pkColumn.javaType} id) {
+        ${className}PO entity = ${classname}Mapper.selectById(id);
+        if (entity == null) {
+            throw new BusinessException(404, "${functionName}不存在");
+        }
+        return entity;
+    }
+
+    public void create(${className}PO entity) {
+        ${classname}Mapper.insert(entity);
+    }
+
+    public void update(${className}PO entity) {
+        int rows = ${classname}Mapper.updateById(entity);
+        if (rows == 0) {
+            throw new BusinessException(404, "${functionName}不存在");
+        }
+    }
+
+    public void delete(${pkColumn.javaType} id) {
+        ${classname}Mapper.deleteById(id);
+    }
+}

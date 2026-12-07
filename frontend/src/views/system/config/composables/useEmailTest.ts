@@ -110,10 +110,12 @@ export function useEmailTest(isDirty: () => boolean) {
     selectedEmailLogIds.value = rows.map((r) => r.id).filter(Boolean) as (number | string)[]
   }
 
-  async function handleDeleteEmailLog(id: number | string) {
+  async function handleDeleteEmailLog(row: EmailLogRecord) {
+    const id = row.id as number | string
+    const targetName = row.subject ? `${row.email} · ${row.subject}` : row.email || '该条邮件记录'
     await openAlertDialog({
       title: '永久删除邮件记录',
-      targetName: `记录 #${id}`,
+      targetName,
       message: '删除后该条邮件发送记录将被永久清除，无法恢复。',
       severity: 'irreversible',
       confirmText: '永久删除',

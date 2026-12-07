@@ -1,4 +1,4 @@
-package com.admin.server.modules.${moduleName}.dal.dataobject.${businessName};
+package com.admin.server.business.${moduleName}.infrastructure.persistence.po.${businessName};
 
 import com.admin.server.framework.mybatis.core.dataobject.BaseDO;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -23,7 +23,7 @@ import java.time.LocalDate;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("${tableName}")
-public class ${className}DO extends BaseDO {
+public class ${className}PO extends BaseDO {
 #foreach($column in $columns)
 #if(!$baseFields.contains($column.javaField))
     /** $column.columnComment */

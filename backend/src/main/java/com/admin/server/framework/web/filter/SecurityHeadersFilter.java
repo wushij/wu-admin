@@ -29,6 +29,21 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         response.setHeader("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate");
         response.setHeader("Pragma", "no-cache");
         response.setHeader("Expires", "0");
+        // 跨站跳转时不泄露完整路径（避免把内部接口名、查询参数带到第三方 Referer）
+        response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+        // CSP 先以 Report-Only 上线：只报告不阻断，观察一周确认不误伤
+        // Vite 开发模式的内联脚本、Element Plus 的内联样式需要保留 unsafe-inline/unsafe-eval，
+        // 待确认资源清单后再切换为强制模式。
+        response.setHeader("Content-Security-Policy-Report-Only",
+                "default-src 'self'; "
+                        + "script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+                        + "style-src 'self' 'unsafe-inline'; "
+                        + "img-src 'self' data: blob:; "
+                        + "font-src 'self' data:; "
+                        + "connect-src 'self' ws: wss:; "
+                        + "object-src 'none'; "
+                        + "base-uri 'self'; "
+                        + "frame-ancestors 'self'");
         if (request.isSecure()) {
             response.setHeader("Strict-Transport-Security", "max-age=31536000 ; includeSubDomains");
         }

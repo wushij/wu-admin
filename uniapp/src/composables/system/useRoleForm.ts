@@ -2,7 +2,7 @@ import { ref, reactive, computed } from 'vue'
 import { createRole, getRole, updateRole } from '@/api/system/role'
 import { getDeptTree } from '@/api/system/dept'
 import { buildDeptLabels, buildDeptNodeMaps } from '@/utils/tree/dept-tree'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import type { DeptVO } from '@/types/system'
 
 /** 与 PC 端角色编辑保持一致的数据范围选项 */

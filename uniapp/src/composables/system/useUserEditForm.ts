@@ -8,7 +8,7 @@ import type { DeptVO, PostVO, RoleVO } from '@/types/system'
 import type { UserVO } from '@/types/user'
 import { logger } from '@/core/logger'
 import { encryptSm2 } from '@/utils/security/crypto'
-import { getShallowBackFallback, safeNavigateBack } from '@/utils/nav/navigate-back'
+import { getShallowBackFallback, safeNavigateBack } from '@/composables/nav/navigate-back'
 
 function buildPostLabel(ids: number[], postMap: Map<number, PostVO>) {
   if (!ids.length) return '未分配'

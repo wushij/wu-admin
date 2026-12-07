@@ -1,6 +1,6 @@
 import { onLoad, onShow, onBackPress } from '@dcloudio/uni-app'
 import { scheduleSyncH5BackButton } from '@/store/h5-back-button'
-import { navigateToParent, pinNavParent, resolveInferredParent } from '@/utils/nav/nav-history'
+import { navigateToParent, pinNavParent, resolveInferredParent } from '@/composables/nav/nav-history'
 
 function pinListPageParent() {
   const route = getCurrentPages().slice(-1)[0]?.route as string | undefined

@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core.filter;
+import lombok.RequiredArgsConstructor;
 
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.web.core.ApiErrorResponseWriter;
@@ -38,6 +39,7 @@ import java.util.UUID;
 @Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 8)
+@RequiredArgsConstructor
 public class RequestRateLimitFilter extends OncePerRequestFilter {
 
     private static final long WINDOW_SECONDS = 60L;
@@ -78,14 +80,11 @@ public class RequestRateLimitFilter extends OncePerRequestFilter {
             "/api/files/"
     );
 
-    @Resource
-    private StringRedisTemplate stringRedisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
 
-    @Resource
-    private DynamicConfigProvider dynamicConfigProvider;
+    private final DynamicConfigProvider dynamicConfigProvider;
 
-    @Resource
-    private ApiErrorResponseWriter errorResponseWriter;
+    private final ApiErrorResponseWriter errorResponseWriter;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

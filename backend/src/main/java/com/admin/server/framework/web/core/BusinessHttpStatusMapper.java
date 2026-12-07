@@ -16,6 +16,7 @@ public final class BusinessHttpStatusMapper {
             case 403 -> HttpStatus.FORBIDDEN;
             case 404 -> HttpStatus.NOT_FOUND;
             case 405 -> HttpStatus.METHOD_NOT_ALLOWED;
+            case 409 -> HttpStatus.CONFLICT;
             case 415 -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
             case 429 -> HttpStatus.TOO_MANY_REQUESTS;
             case 500 -> HttpStatus.INTERNAL_SERVER_ERROR;

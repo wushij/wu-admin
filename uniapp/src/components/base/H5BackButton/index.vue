@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { h5BackButtonState, scheduleSyncH5BackButton } from '@/store/h5-back-button'
-import { navigateToParent } from '@/utils/nav/nav-history'
+import { navigateToParent } from '@/composables/nav/nav-history'
 
 const statusBarHeight = ref(0)
 

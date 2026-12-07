@@ -114,10 +114,14 @@ export function useSmsTest(isDirty: () => boolean, getProvider: () => string) {
     selectedSmsLogIds.value = rows.map((r) => r.id).filter(Boolean) as (number | string)[]
   }
 
-  async function handleDeleteSmsLog(id: number | string) {
+  async function handleDeleteSmsLog(row: SmsLogRecord) {
+    const id = row.id
+    const targetName = row.content
+      ? `${row.phone}（验证码 ${row.content}）`
+      : row.phone || '该条短信记录'
     await openAlertDialog({
       title: '永久删除短信记录',
-      targetName: `记录 #${id}`,
+      targetName,
       message: '删除后该条短信发送记录将被永久清除，无法恢复。',
       severity: 'irreversible',
       confirmText: '永久删除',

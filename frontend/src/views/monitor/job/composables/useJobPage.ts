@@ -22,7 +22,8 @@ import {
   type JobOverview,
 } from '@/api/monitor/job'
 import { cronPresets } from '../constants/cronPresets'
-import { readChartTheme, useChartThemeObserver } from '@/utils/chartTheme'
+import { readChartTheme } from '@/utils/chartTheme'
+import { useChartThemeObserver } from '@/composables/useChartThemeObserver'
 
 let echartsModule: typeof import('echarts') | null = null
 

@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core.filter;
+import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.SmUtil;
@@ -46,6 +47,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
+@RequiredArgsConstructor
 public class ApiSecurityFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(ApiSecurityFilter.class);
@@ -99,23 +101,17 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             "/system/internal"
     );
 
-    @Resource
-    private DynamicConfigProvider dynamicConfigProvider;
+    private final DynamicConfigProvider dynamicConfigProvider;
 
-    @Resource
-    private StringRedisTemplate stringRedisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
 
-    @Resource
-    private RiskScoringApi antiBotRiskService;
+    private final RiskScoringApi antiBotRiskService;
 
-    @Resource
-    private com.admin.server.framework.web.core.ApiErrorResponseWriter errorResponseWriter;
+    private final com.admin.server.framework.web.core.ApiErrorResponseWriter errorResponseWriter;
 
-    @Resource
-    private Sm2EnvelopeService sm2EnvelopeService;
+    private final Sm2EnvelopeService sm2EnvelopeService;
 
-    @Resource
-    private SecurityCryptoProperties securityCryptoProperties;
+    private final SecurityCryptoProperties securityCryptoProperties;
 
     /**
      * 基础认证与登录态接口：开启签名后仍允许不带 X-Signature 调用。
@@ -242,7 +238,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         // 1. 读取系统安全开关 (需同时配置了有效密钥才视为生效)
         boolean timestampEnabled = dynamicConfigProvider.isTimestampEnabled();
         boolean nonceEnabled = dynamicConfigProvider.isNonceEnabled();
-        boolean sm2SignEnabled = dynamicConfigProvider.isSm2SignEffective();
+        boolean sm3SignEnabled = dynamicConfigProvider.isSm2SignEffective();
         boolean sm4EncryptEnabled = dynamicConfigProvider.isSm4EncryptEffective();
 
         // 完全匿名引导接口（/auth/config、/auth/sm2-public-key）才豁免时间戳与 Nonce：
@@ -315,7 +311,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         // 4. 国密 HMAC-SM3 数字签名校验
         // 优先使用客户端会话临时密钥（X-Client-Id → Redis），回退到主密钥（兼容未升级客户端）
         String signature = request.getHeader(HEADER_SIGNATURE);
-        if (sm2SignEnabled) {
+        if (sm3SignEnabled) {
             String servletPath = request.getServletPath();
             if (servletPath != null && servletPath.startsWith("/api/")) {
                 servletPath = servletPath.substring(4);

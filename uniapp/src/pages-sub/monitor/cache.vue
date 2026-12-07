@@ -248,7 +248,7 @@ import {
 } from '@/composables/monitor/useCacheMonitor'
 import { deleteCacheKey, scanCacheKeys } from '@/api/monitor/cache'
 import { formatPercent } from '@/utils/display/format'
-import { showConfirm } from '@/utils/app-dialog'
+import { showConfirm } from '@/composables/ui/dialog'
 import { showSuccessToast } from '@/utils/app-toast'
 import type { CacheKeyItem, CacheKeysResult } from '@/types/system'
 

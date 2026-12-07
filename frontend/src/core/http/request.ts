@@ -173,6 +173,15 @@ const ENVELOPE_PATHS = [
   '/auth/profile/email/code',
   '/auth/profile/password/sms-code',
   '/auth/profile/password/email-code',
+  // ---- 支付与商户私钥配置：防中间人窃取私钥及防重放篡改 ----
+  '/system/config-group/payment',
+  '/system/config-group/test-payment',
+]
+
+/** 动态路径的高危资金操作接口（如退款、退款重试），同样强制走 SM2 数字信封 */
+const ENVELOPE_PATTERNS = [
+  /^\/pay\/order\/[^/]+\/refund$/,
+  /^\/pay\/refund\/[^/]+\/retry$/,
 ]
 
 /**
@@ -187,8 +196,16 @@ function shouldUseEnvelope(url?: string, method?: string): boolean {
   if (upperMethod !== 'POST' && upperMethod !== 'PUT' && upperMethod !== 'PATCH') {
     return false
   }
-  const path = url.split('?')[0]
-  return ENVELOPE_PATHS.some((p) => path === p || path.endsWith(p))
+  let path = url.split('?')[0]
+  if (path.startsWith('/api/')) {
+    path = path.substring(4)
+  } else if (!path.startsWith('/')) {
+    path = '/' + path
+  }
+  return (
+    ENVELOPE_PATHS.some((p) => path === p || path.endsWith(p))
+    || ENVELOPE_PATTERNS.some((pattern) => pattern.test(path))
+  )
 }
 
 /**

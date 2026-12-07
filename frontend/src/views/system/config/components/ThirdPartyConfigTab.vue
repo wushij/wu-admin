@@ -14,7 +14,14 @@
             <el-input v-model="draft.wechat.appId" name="oauth-wechat-app-id" autocomplete="off" placeholder="微信开放平台 AppID" :disabled="!canEdit" />
           </el-form-item>
           <el-form-item label="AppSecret">
-            <el-input v-model="draft.wechat.appSecret" name="oauth-wechat-app-secret" type="password" show-password autocomplete="new-password" placeholder="微信开放平台 AppSecret" :disabled="!canEdit" />
+            <el-input
+              v-model="draft.wechat.appSecret"
+              name="oauth-wechat-app-secret"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="secretPlaceholder(secretConfigured?.['thirdParty.wechat.appSecret'], ' AppSecret', '微信开放平台 AppSecret')"
+              :disabled="!canEdit"
+            />
           </el-form-item>
         </el-form>
       </el-collapse-item>
@@ -31,7 +38,15 @@
           <el-form-item label="AppID">
             <el-input v-model="draft.alipay.appId" name="oauth-alipay-app-id" autocomplete="off" placeholder="支付宝应用 AppID" :disabled="!canEdit" />
           </el-form-item>
-          <el-form-item label="应用私钥"><el-input v-model="draft.alipay.privateKey" type="textarea" :rows="3" placeholder="请输入应用私钥" :disabled="!canEdit" /></el-form-item>
+          <el-form-item label="应用私钥">
+            <el-input
+              v-model="draft.alipay.privateKey"
+              type="textarea"
+              :rows="3"
+              :placeholder="secretPlaceholder(secretConfigured?.['thirdParty.alipay.privateKey'], '应用私钥', '请输入应用私钥')"
+              :disabled="!canEdit"
+            />
+          </el-form-item>
           <el-form-item label="支付宝公钥"><el-input v-model="draft.alipay.publicKey" type="textarea" :rows="3" placeholder="请输入支付宝公钥" :disabled="!canEdit" /></el-form-item>
         </el-form>
       </el-collapse-item>
@@ -49,7 +64,14 @@
             <el-input v-model="draft.github.clientId" name="oauth-github-client-id" autocomplete="off" placeholder="GitHub OAuth Client ID" :disabled="!canEdit" />
           </el-form-item>
           <el-form-item label="Client Secret">
-            <el-input v-model="draft.github.clientSecret" name="oauth-github-client-secret" type="password" show-password autocomplete="new-password" placeholder="GitHub OAuth Client Secret" :disabled="!canEdit" />
+            <el-input
+              v-model="draft.github.clientSecret"
+              name="oauth-github-client-secret"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="secretPlaceholder(secretConfigured?.['thirdParty.github.clientSecret'], ' Client Secret', 'GitHub OAuth Client Secret')"
+              :disabled="!canEdit"
+            />
           </el-form-item>
         </el-form>
       </el-collapse-item>
@@ -67,7 +89,14 @@
             <el-input v-model="draft.google.clientId" name="oauth-google-client-id" autocomplete="off" placeholder="Google Cloud OAuth 客户端 ID" :disabled="!canEdit" />
           </el-form-item>
           <el-form-item label="Client Secret">
-            <el-input v-model="draft.google.clientSecret" name="oauth-google-client-secret" type="password" show-password autocomplete="new-password" placeholder="Google OAuth 客户端密钥" :disabled="!canEdit" />
+            <el-input
+              v-model="draft.google.clientSecret"
+              name="oauth-google-client-secret"
+              type="password"
+              autocomplete="new-password"
+              :placeholder="secretPlaceholder(secretConfigured?.['thirdParty.google.clientSecret'], '客户端密钥', 'Google OAuth 客户端密钥')"
+              :disabled="!canEdit"
+            />
           </el-form-item>
           <el-form-item label="重定向 URI">
             <el-input v-model="draft.google.redirectUri" name="oauth-google-redirect-uri" autocomplete="off" placeholder="https://你的域名/api/auth/oauth/google/callback" :disabled="!canEdit" />
@@ -80,6 +109,7 @@
         v-model:draft="draft"
         :can-edit="canEdit"
         :active-collapse="activeCollapse"
+        :secret-configured="secretConfigured"
       />
     </el-collapse>
   </div>
@@ -90,12 +120,16 @@ import { ref } from 'vue'
 import type { ConfigGroupMap } from '@/types/config'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import WebSearchConfigSection from './WebSearchConfigSection.vue'
+import { secretPlaceholder } from '@/utils/secret'
 
 const draft = defineModel<ConfigGroupMap['thirdParty']>('draft', { required: true })
 
-defineProps<{
+const props = defineProps<{
   canEdit: boolean
+  secretConfigured?: Record<string, boolean>
 }>()
+
+const secretConfigured = props.secretConfigured
 
 // 默认全部收起（对标 EduMind 手风琴交互，避免页面一打开大块平铺展开）
 const activeCollapse = ref<string[]>([])

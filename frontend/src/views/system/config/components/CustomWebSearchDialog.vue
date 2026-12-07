@@ -66,9 +66,8 @@
         <el-input
           v-model="form.apiKey"
           type="password"
-          show-password
           autocomplete="new-password"
-          :placeholder="isEdit ? '留空或保持掩码则沿用原密钥' : '请输入 API Key'"
+          :placeholder="secretConfigured ? '已配置有效 API Key（留空保持不变）' : '请输入 API Key'"
         />
         <el-link
           v-if="activeProviderMeta.portalUrl"
@@ -214,6 +213,7 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import { testCustomWebSearchEngine } from '@/api/system/config'
 import type { CustomWebSearchEngine, WebSearchTestResultVO } from '@/types/config'
 import { getErrorMessage } from '@/utils/axiosError'
+import { isMaskedSecret } from '@/utils/secret'
 
 type SearchProviderKey = 'deepseek' | 'tavily_proxy' | 'custom'
 
@@ -326,6 +326,8 @@ const formRef = ref<FormInstance>()
 const advancedCollapse = ref<string[]>([])
 const testing = ref(false)
 const testResult = ref<WebSearchTestResultVO | null>(null)
+/** 编辑已有引擎且密钥已配置：输入框留空，占位提示保持原密钥 */
+const secretConfigured = ref(false)
 
 function createBlankForm(): CustomWebSearchEngine {
   return {
@@ -396,8 +398,16 @@ watch(
     const fresh = createBlankForm()
     if (props.editingEngine) {
       Object.assign(form, fresh, JSON.parse(JSON.stringify(props.editingEngine)))
+      // 掩码值不进入输入框：清空并提示「已配置有效 API Key（留空保持不变）」
+      if (isMaskedSecret(form.apiKey)) {
+        form.apiKey = ''
+        secretConfigured.value = true
+      } else {
+        secretConfigured.value = false
+      }
     } else {
       Object.assign(form, fresh)
+      secretConfigured.value = false
     }
   },
   { immediate: true },

@@ -40,6 +40,8 @@ class SecurityPathRulesTest {
     @DisplayName("支付回调等非文件路径保持原有放行规则")
     void nonFilePermitAllPathsUnchanged() {
         assertTrue(SecurityPathRules.isPermitAll("POST", "/pay/notify/wechat"));
+        assertTrue(SecurityPathRules.isPermitAll("POST", "/pay/notify/wechat/refund"));
+        assertTrue(SecurityPathRules.isPermitAll("POST", "/pay/notify/alipay"));
         assertFalse(SecurityPathRules.isPermitAll("GET", "/system/user/page"));
     }
 }

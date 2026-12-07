@@ -1,5 +1,5 @@
 import { ref, computed, reactive, watch } from 'vue'
-import { showConfirm, showActionSheet } from '@/utils/app-dialog'
+import { showConfirm, showActionSheet } from '@/composables/ui/dialog'
 import {
   getGroupDetail,
   getGroupMembers,

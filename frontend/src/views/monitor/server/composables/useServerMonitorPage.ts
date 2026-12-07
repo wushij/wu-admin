@@ -20,8 +20,8 @@ import {
   buildValueYAxis,
   createGradientAreaLineSeries,
   readChartTheme,
-  useChartThemeObserver,
 } from '@/utils/chartTheme'
+import { useChartThemeObserver } from '@/composables/useChartThemeObserver'
 
 const LINE_CHART_GRID = {
   left: 8,

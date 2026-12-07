@@ -205,8 +205,8 @@ import {
   buildValueYAxis,
   createGradientAreaLineSeries,
   readChartTheme,
-  useChartThemeObserver,
 } from '@/utils/chartTheme'
+import { useChartThemeObserver } from '@/composables/useChartThemeObserver'
 import {
   getApiAccessPage,
   getApiAccessStatistics,

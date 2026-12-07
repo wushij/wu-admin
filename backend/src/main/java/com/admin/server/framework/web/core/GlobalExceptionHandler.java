@@ -1,4 +1,5 @@
 package com.admin.server.framework.web.core;
+import lombok.RequiredArgsConstructor;
 
 import cn.dev33.satoken.exception.NotLoginException;
 import com.admin.server.common.exception.BusinessException;
@@ -6,6 +7,7 @@ import com.admin.server.common.core.CommonResult;
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.config.DynamicConfigProvider;
 import com.admin.server.framework.security.api.PermissionDeniedException;
+import com.admin.server.shared.domain.exception.DomainException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -29,10 +31,10 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
 
-    @Resource
-    private DynamicConfigProvider dynamicConfigProvider;
+    private final DynamicConfigProvider dynamicConfigProvider;
 
     @ExceptionHandler(IllegalStateException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -52,6 +54,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<CommonResult<Void>> handleBusiness(BusinessException e, HttpServletRequest request) {
         log.info("业务异常 [{} {}] code={} msg={} ip={}",
+                request.getMethod(), request.getRequestURI(), e.getCode(), e.getMessage(),
+                ClientIpUtils.resolve(request));
+        HttpStatus status = BusinessHttpStatusMapper.toHttpStatus(e.getCode());
+        return ResponseEntity.status(status.value()).body(CommonResult.error(e.getCode(), e.getMessage()));
+    }
+
+    /** 领域异常（聚合根/领域策略抛出，语义与业务异常一致） */
+    @ExceptionHandler(DomainException.class)
+    public ResponseEntity<CommonResult<Void>> handleDomain(DomainException e, HttpServletRequest request) {
+        log.info("领域异常 [{} {}] code={} msg={} ip={}",
                 request.getMethod(), request.getRequestURI(), e.getCode(), e.getMessage(),
                 ClientIpUtils.resolve(request));
         HttpStatus status = BusinessHttpStatusMapper.toHttpStatus(e.getCode());

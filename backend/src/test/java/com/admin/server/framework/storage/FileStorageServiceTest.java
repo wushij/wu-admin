@@ -49,7 +49,9 @@ class FileStorageServiceTest {
     @Test
     @DisplayName("动态路由门面服务: 默认驱动、热重载与连通性自测")
     void testRoutingFileStorageServiceReload() {
-        RoutingFileStorageService routingService = new RoutingFileStorageService();
+        // 生产类已改为构造器注入，唯一必需依赖为国密落盘加密配置；默认关闭加密，透传即可
+        RoutingFileStorageService routingService = new RoutingFileStorageService(
+                org.mockito.Mockito.mock(com.admin.server.framework.security.config.SecurityCryptoProperties.class));
         routingService.init();
 
         assertEquals("local", routingService.getStorageType());

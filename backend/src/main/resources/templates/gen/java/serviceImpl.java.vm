@@ -1,86 +1,60 @@
-package com.admin.server.modules.${moduleName}.service.${businessName}.impl;
+package com.admin.server.business.${moduleName}.application.${businessName}.impl;
 
+import com.admin.server.business.${moduleName}.application.${businessName}.${className}Service;
+import com.admin.server.business.${moduleName}.application.dto.${businessName}.${className}DTO;
+import com.admin.server.business.${moduleName}.infrastructure.persistence.dao.${businessName}.${className}Dao;
+import com.admin.server.business.${moduleName}.infrastructure.persistence.po.${businessName}.${className}PO;
 import com.admin.server.common.core.PageResult;
-import com.admin.server.modules.${moduleName}.dal.dataobject.${businessName}.${className}DO;
-import com.admin.server.modules.${moduleName}.dal.mysql.${businessName}.${className}Mapper;
-import com.admin.server.modules.${moduleName}.service.${businessName}.${className}Service;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.admin.server.common.util.BeanMappingUtils;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
+#if($hasBigDecimal)
+import java.math.BigDecimal;
+#end
+#if($hasLocalDateTime)
+import java.time.LocalDateTime;
+#end
+#if($hasLocalDate)
+import java.time.LocalDate;
+#end
 
 @Service
-public class ${className}ServiceImpl extends ServiceImpl<${className}Mapper, ${className}DO> implements ${className}Service {
+@RequiredArgsConstructor
+public class ${className}ServiceImpl implements ${className}Service {
+
+    private final ${className}Dao ${classname}Dao;
 
     @Override
-    public PageResult<${className}DO> page(Integer pageNo, Integer pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaType $column.javaField#end#end) {
-        Page<${className}DO> page = new Page<>(pageNo, pageSize);
-        LambdaQueryWrapper<${className}DO> wrapper = new LambdaQueryWrapper<>();
-#foreach($column in $columns)
-#if($column.isQuery == 1)
-#set($getter = "${className}DO::get${column.javaField.substring(0,1).toUpperCase()}${column.javaField.substring(1)}")
-#if($column.javaType == 'String')
-        if (StringUtils.hasText($column.javaField)) {
-#if($column.queryType == 'LIKE')
-            wrapper.like($getter, $column.javaField);
-#elseif($column.queryType == 'NE')
-            wrapper.ne($getter, $column.javaField);
-#elseif($column.queryType == 'GT')
-            wrapper.gt($getter, $column.javaField);
-#elseif($column.queryType == 'LT')
-            wrapper.lt($getter, $column.javaField);
-#else
-            wrapper.eq($getter, $column.javaField);
-#end
-        }
-#else
-        if ($column.javaField != null) {
-#if($column.queryType == 'NE')
-            wrapper.ne($getter, $column.javaField);
-#elseif($column.queryType == 'GT')
-            wrapper.gt($getter, $column.javaField);
-#elseif($column.queryType == 'LT')
-            wrapper.lt($getter, $column.javaField);
-#elseif($column.queryType == 'LIKE')
-            wrapper.like($getter, $column.javaField);
-#else
-            wrapper.eq($getter, $column.javaField);
-#end
-        }
-#end
-#end
-#end
-        wrapper.orderByDesc(${className}DO::getId);
-        Page<${className}DO> result = baseMapper.selectPage(page, wrapper);
-        return PageResult.of(result.getRecords(), result.getTotal());
+    public PageResult<${className}DTO> page(Integer pageNo, Integer pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaType $column.javaField#end#end) {
+        PageResult<${className}PO> pageResult = ${classname}Dao.page(pageNo, pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaField#end#end);
+        return BeanMappingUtils.copyPageProperties(pageResult, ${className}DTO.class);
     }
 
     @Override
-    public ${className}DO getById(${pkColumn.javaType} id) {
-        ${className}DO entity = super.getById(id);
-        if (entity == null) {
-            throw new IllegalArgumentException("${functionName}不存在");
-        }
-        return entity;
+    public ${className}DTO getById(${pkColumn.javaType} id) {
+        return BeanMappingUtils.copyProperties(${classname}Dao.findById(id), ${className}DTO.class);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void create(${className}DO entity) {
-        save(entity);
+    public void create(${className}DTO dto) {
+        ${className}PO po = BeanMappingUtils.copyProperties(dto, ${className}PO.class);
+        if (po != null) {
+            po.setId(null);
+        }
+        ${classname}Dao.create(po);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void update(${className}DO entity) {
-        updateById(entity);
+    public void update(${className}DTO dto) {
+        ${classname}Dao.update(BeanMappingUtils.copyProperties(dto, ${className}PO.class));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(${pkColumn.javaType} id) {
-        removeById(id);
+        ${classname}Dao.delete(id);
     }
 }

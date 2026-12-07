@@ -1,13 +1,11 @@
 package com.admin.server.testsupport;
 
-import com.admin.server.modules.ticket.dal.dataobject.approval.ApprovalFormDO;
-import com.admin.server.modules.system.dal.dataobject.dept.DeptDO;
-import com.admin.server.modules.system.dal.dataobject.permission.MenuDO;
-import com.admin.server.modules.system.dal.dataobject.permission.RoleDO;
-import com.admin.server.modules.system.dal.dataobject.permission.RoleMenuDO;
-import com.admin.server.modules.system.dal.dataobject.permission.UserRoleDO;
-import com.admin.server.modules.ticket.dal.dataobject.ticket.TicketDO;
-import com.admin.server.modules.system.dal.dataobject.user.UserDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.DeptDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.MenuDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.RoleDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.RoleMenuDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.UserRoleDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.UserDO;
 
 /**
  * 单元测试公共数据构造。
@@ -82,34 +80,4 @@ public final class ServiceTestFixtures {
         return dept;
     }
 
-    public static ApprovalFormDO approvalForm(long id, long applicantUserId, String status) {
-        ApprovalFormDO form = new ApprovalFormDO();
-        form.setId(id);
-        form.setFormType("REGISTER");
-        form.setApplicantUserId(applicantUserId);
-        form.setStatus(status);
-        form.setContent("{\"bizType\":\"USER_REGISTER\",\"userId\":" + applicantUserId + "}");
-        return form;
-    }
-
-    public static ApprovalFormDO generalApprovalForm(long id, long applicantUserId, long approverUserId, String status) {
-        ApprovalFormDO form = new ApprovalFormDO();
-        form.setId(id);
-        form.setFormType("GENERAL");
-        form.setFormNo("AP-TEST");
-        form.setTitle("测试审批");
-        form.setApplicantUserId(applicantUserId);
-        form.setApproverUserId(approverUserId);
-        form.setStatus(status);
-        return form;
-    }
-
-    public static TicketDO ticket(long id, long assigneeUserId, String status) {
-        TicketDO ticket = new TicketDO();
-        ticket.setId(id);
-        ticket.setAssigneeUserId(assigneeUserId);
-        ticket.setStatus(status);
-        ticket.setTitle("test ticket");
-        return ticket;
-    }
 }

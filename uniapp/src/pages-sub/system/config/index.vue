@@ -103,14 +103,19 @@
       <!-- 支付 -->
       <PaymentConfigPanel
         v-else-if="tab === 'payment'"
-        :payment-draft="paymentDraft"
+        v-model:payment-draft="paymentDraft"
         :can-edit="canEdit"
         :payment-testing="paymentTesting"
         :alipay-gateway-label="alipayGatewayLabel"
+        :recent-pay-orders="recentPayOrders"
+        :pay-syncing-order-no="paySyncingOrderNo"
         :on-pay-switch="onPaySwitch"
         :pick-alipay-sign="pickAlipaySign"
         :pick-alipay-gateway="pickAlipayGateway"
         :send-test-payment="sendTestPayment"
+        :refresh-pay-orders="loadRecentPayOrders"
+        :sync-pay-order="syncPayOrderAction"
+        :on-refund-order="confirmRefundOrder"
       />
 
       <!-- 短信 -->
@@ -226,7 +231,7 @@ import { useConfigEditor } from '@/composables/system/useConfigEditor'
 import { useUnsavedLeaveGuard } from '@/composables/base/useUnsavedLeaveGuard'
 import { useModulePermission } from '@/composables/base/useModulePermission'
 import type { EmailAdminConfig, StorageEngineType } from '@/types/config-types'
-import { showActionSheet, showConfirm } from '@/utils/app-dialog'
+import { showActionSheet, showConfirm } from '@/composables/ui/dialog'
 import { appendNavFromParam } from '@/utils/nav/nav-from'
 import { consumePagePickerResult, clearPagePickerResult } from '@/utils/nav/page-picker-result'
 import { setUserSelectMultiIds } from '@/utils/tree/user-select-multi-init'
@@ -256,10 +261,11 @@ const {
   fileDraft, rateDraft, thirdDraft, paymentDraft, aiDraft, savedSnapshot,
   storageForm, storageEngine, storageActiveType, storageHealthy, storageSaving, storageTesting,
   testStorageConnection, saveStorageConfig,
-  roleOptions, userOptions, testSmsPhone, testSmsTemplate, recentSmsLogs, recentEmailLogs,
+  roleOptions, userOptions, testSmsPhone, testSmsTemplate, recentSmsLogs, recentEmailLogs, recentPayOrders, paySyncingOrderNo,
   showPaymentModal, payOrderStatus, payStatusRefreshing, paymentResult,
   captchaTypeOptions, providerOptions, smsTemplateOptions, alipaySignOptions, alipayGatewayOptions,
   smsStatusText, emailStatusText, load, saveAll, resetAll, loadRecentSmsLogs, openSmsLogs, loadRecentEmailLogs, openEmailLogs,
+  loadRecentPayOrders, syncPayOrderAction, refundPayOrderAction,
   sendTestSms, sendTestEmailAction, sendTestPayment, pollPayOrderStatus, closePaymentModal,
 } = useConfigEditor()
 
@@ -284,9 +290,23 @@ function selectStorageEngine(type: StorageEngineType) {
 useUnsavedLeaveGuard()
 
 watch(tab, (t) => {
+  if (t === 'payment') loadRecentPayOrders()
   if (t === 'sms') loadRecentSmsLogs()
   if (t === 'email') loadRecentEmailLogs()
 })
+
+async function confirmRefundOrder(order: { orderNo: string; refundableAmount?: string; amount?: string }) {
+  const res = await showConfirm({
+    title: '确认原路退款',
+    content: `将向订单 ${order.orderNo} 发起全额原路退款（¥${order.refundableAmount || order.amount || '0.01'}），资金退回后不可撤回。`,
+    confirmText: '确认退款',
+    tone: 'danger',
+    maskClosable: false,
+  })
+  if (res.confirmed) {
+    await refundPayOrderAction(order)
+  }
+}
 
 const defaultRoleLabel = computed(() => {
   const role = roleOptions.value.find((r) => r.code === registerDraft.defaultRoleCode)

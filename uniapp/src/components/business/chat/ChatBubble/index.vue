@@ -52,7 +52,7 @@
 import { computed, ref, watch } from 'vue'
 import ChatAvatar from '@/components/business/chat/ChatAvatar/index.vue'
 import IconFont from '@/components/base/IconFont/index.vue'
-import { openLightbox } from '@/utils/app-lightbox'
+import { openLightbox } from '@/composables/ui/lightbox'
 import { CHAT_MSG_TYPE } from '@/constants/chat'
 import { fileDisplayUrl } from '@/api/system/file/index'
 import {

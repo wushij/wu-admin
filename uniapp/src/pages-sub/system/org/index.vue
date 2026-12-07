@@ -65,7 +65,7 @@ import PermissionBlock from '@/components/base/PermissionBlock/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import { useModulePermission } from '@/composables/base/useModulePermission'
 import { deleteDept, deletePost, getDeptTree, getPostTree } from '@/api/system/dept'
-import { showConfirm, showActionSheet } from '@/utils/app-dialog'
+import { showConfirm, showActionSheet } from '@/composables/ui/dialog'
 import { flattenDeptTree, flattenPostTree, type FlatTreeNode } from '@/utils/tree/org-tree'
 
 const tabs = [

@@ -140,7 +140,6 @@
           <el-input
             v-model="storageForm.minioSecretKey"
             type="password"
-            show-password
             autocomplete="new-password"
             name="storage-minio-sk"
             :placeholder="storageForm.minioSecretKeyConfigured ? '已配置有效密钥（填入新值覆盖，保留不变请留空）' : '请输入 MinIO SecretKey'"
@@ -189,7 +188,6 @@
           <el-input
             v-model="storageForm.cosSecretKey"
             type="password"
-            show-password
             autocomplete="new-password"
             name="storage-cos-skey"
             :placeholder="storageForm.cosSecretKeyConfigured ? '已配置有效密钥（填入新值覆盖，保留不变请留空）' : '请输入 SecretKey'"
@@ -238,7 +236,6 @@
           <el-input
             v-model="storageForm.ossAccessKeySecret"
             type="password"
-            show-password
             autocomplete="new-password"
             name="storage-oss-sk"
             :placeholder="storageForm.ossAccessKeySecretConfigured ? '已配置有效密钥（填入新值覆盖，保留不变请留空）' : '请输入 AccessKey Secret'"

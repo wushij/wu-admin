@@ -134,7 +134,7 @@ import {
 } from '@/composables/system/useLoginLog'
 import { getLoginLogList, deleteLoginLog, clearLoginLog } from '@/api/system/login-log'
 import { formatDateTime } from '@/utils/display/format'
-import { showConfirm } from '@/utils/app-dialog'
+import { showConfirm } from '@/composables/ui/dialog'
 import { showSuccessToast } from '@/utils/app-toast'
 import type { LoginLogVO } from '@/types/system'
 

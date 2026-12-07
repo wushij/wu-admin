@@ -54,6 +54,15 @@ const ENVELOPE_PATHS = [
   '/auth/profile/email/code',
   '/auth/profile/password/sms-code',
   '/auth/profile/password/email-code',
+  // ---- 支付与商户私钥配置：防中间人窃取私钥及防重放篡改 ----
+  '/system/config-group/payment',
+  '/system/config-group/test-payment',
+]
+
+/** 动态路径的高危资金操作接口（如退款、退款重试），强制走 SM2 数字信封 */
+const ENVELOPE_PATTERNS = [
+  /^\/pay\/order\/[^/]+\/refund$/,
+  /^\/pay\/refund\/[^/]+\/retry$/,
 ]
 
 /** 判断是否应使用模式 B 信封 */
@@ -63,8 +72,16 @@ function shouldUseEnvelope(url?: string, method?: string): boolean {
   if (upperMethod !== 'POST' && upperMethod !== 'PUT' && upperMethod !== 'PATCH') {
     return false
   }
-  const path = url.split('?')[0]
-  return ENVELOPE_PATHS.some((p) => path === p || path.endsWith(p))
+  let path = url.split('?')[0]
+  if (path.startsWith('/api/')) {
+    path = path.substring(4)
+  } else if (!path.startsWith('/')) {
+    path = '/' + path
+  }
+  return (
+    ENVELOPE_PATHS.some((p) => path === p || path.endsWith(p))
+    || ENVELOPE_PATTERNS.some((pattern) => pattern.test(path))
+  )
 }
 
 /** 构建参与签名与信封 AAD 的完整路径 */
@@ -340,6 +357,9 @@ http.interceptors.request.use(
       'X-Nonce': nonce,
       // 【安全加固 P0】携带会话 clientId，服务端据此从 Redis 查找临时签名密钥
       'X-Client-Id': getClientId(),
+      // 声明为移动端：服务端据此在登录响应中返回 token。
+      // Web 管理后台不声明该头，凭证只走 HttpOnly Cookie，不在响应体暴露。
+      'X-Client-Platform': 'app',
     }
 
     if (token) {

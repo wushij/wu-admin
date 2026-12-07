@@ -46,11 +46,18 @@
             </el-form-item>
 
             <el-form-item label="发件人邮箱账号">
-              <el-input v-model="draft.username" name="email-username" type="password" show-password autocomplete="new-password" placeholder="如 wu@gmail.com" :disabled="!canEdit" />
+              <el-input v-model="draft.username" name="email-username" autocomplete="off" placeholder="如 wu@gmail.com" :disabled="!canEdit" />
             </el-form-item>
 
             <el-form-item label="SMTP 授权码/密码">
-              <el-input v-model="draft.password" name="email-password" type="password" show-password autocomplete="new-password" placeholder="邮箱服务端生成的专有授权码" :disabled="!canEdit" />
+              <el-input
+                v-model="draft.password"
+                name="email-password"
+                type="password"
+                autocomplete="new-password"
+                :placeholder="secretPlaceholder(props.secretConfigured?.['email.password'], '授权码', '邮箱服务端生成的专有授权码')"
+                :disabled="!canEdit"
+              />
             </el-form-item>
 
             <el-form-item label="发件人显示名称">
@@ -168,9 +175,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="createTime" label="时间" width="140" show-overflow-tooltip />
-            <el-table-column label="操作" width="68" fixed="right">
+            <el-table-column label="操作" width="76" fixed="right">
               <template #default="{ row }">
-                <el-button link type="danger" size="small" :disabled="!canEdit" @click="$emit('deleteEmailLog', row.id)">
+                <el-button type="danger" plain size="small" :disabled="!canEdit" @click="$emit('deleteEmailLog', row)">
                   删除
                 </el-button>
               </template>
@@ -189,6 +196,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { EmailLogRecord } from '@/types/config'
+import { secretPlaceholder } from '@/utils/secret'
 
 const props = defineProps<{
   draft: {
@@ -224,12 +232,13 @@ const props = defineProps<{
   recentEmailLogs: EmailLogRecord[]
   emailStatusText: (status: number) => string
   emailStatusTagType: (status: number) => 'success' | 'danger' | 'warning'
+  secretConfigured?: Record<string, boolean>
 }>()
 
 defineEmits<{
   testEmail: [toEmail: string]
   showAllEmailLogs: []
-  deleteEmailLog: [id: number | string]
+  deleteEmailLog: [row: EmailLogRecord]
 }>()
 
 const testEmail = ref('')

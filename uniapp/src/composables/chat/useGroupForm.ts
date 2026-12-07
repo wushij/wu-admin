@@ -7,7 +7,7 @@ import {
   addGroupMembers,
 } from '@/api/message'
 import type { ChatUser } from '@/types/message'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import { logger } from '@/core/logger'
 
 export function useGroupForm() {

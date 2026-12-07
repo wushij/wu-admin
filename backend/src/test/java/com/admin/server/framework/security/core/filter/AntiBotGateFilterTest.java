@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.redisson.api.RedissonClient;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -38,16 +37,17 @@ class AntiBotGateFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new AntiBotGateFilter();
         antiBotRiskService = mock(RiskScoringApi.class);
         dynamicConfigProvider = mock(DynamicConfigProvider.class);
         redissonClient = mock(RedissonClient.class);
-        ReflectionTestUtils.setField(filter, "antiBotRiskService", antiBotRiskService);
-        ReflectionTestUtils.setField(filter, "dynamicConfigProvider", dynamicConfigProvider);
-        ReflectionTestUtils.setField(filter, "redissonClient", redissonClient);
-        ReflectionTestUtils.setField(filter, "sliderCaptchaService", mock(SliderChallengeVerifier.class));
-        ReflectionTestUtils.setField(filter, "errorResponseWriter",
-                new ApiErrorResponseWriter(new ObjectMapper()));
+        // 生产类已改为构造器注入：参数顺序为 RiskScoringApi、ApiErrorResponseWriter、
+        // DynamicConfigProvider、RedissonClient、SliderChallengeVerifier
+        filter = new AntiBotGateFilter(
+                antiBotRiskService,
+                new ApiErrorResponseWriter(new ObjectMapper()),
+                dynamicConfigProvider,
+                redissonClient,
+                mock(SliderChallengeVerifier.class));
         // 默认关闭行为识别与挑战，避免无关用例触发额外 Redis 交互
         lenient().when(dynamicConfigProvider.isRiskEnabled()).thenReturn(false);
         lenient().when(dynamicConfigProvider.isRiskBehaviorEnabled()).thenReturn(false);

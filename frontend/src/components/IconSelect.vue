@@ -60,7 +60,7 @@ import { ref, computed, watch, type Component } from 'vue'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import { Search } from '@element-plus/icons-vue'
 import { getIconLabel } from '@/utils/icon-labels'
-import { resolveMenuIcon, CUSTOM_ICONS } from '@/utils/menu-icon'
+import { resolveMenuIcon, CUSTOM_ICONS } from '@/components/ui/menu-icons'
 
 const iconModules = {
   ...ElementPlusIconsVue,

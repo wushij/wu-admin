@@ -164,11 +164,11 @@ import PageFooter from '@/components/base/PageFooter/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import { useOrgForm, type OrgEntity } from '@/composables/system/useOrgForm'
 import { useEditPageGuard } from '@/composables/base/useEditPageGuard'
-import { showActionSheet } from '@/utils/app-dialog'
+import { showActionSheet } from '@/composables/ui/dialog'
 import { consumePagePickerResult, clearPagePickerResult } from '@/utils/nav/page-picker-result'
 import { appendNavFromParam } from '@/utils/nav/nav-from'
 import { beginLeaderPick, consumeLeaderPick, clearLeaderPick } from '@/utils/leader-pick'
-import { registerPageShallowFallback } from '@/utils/nav/navigate-back'
+import { registerPageShallowFallback } from '@/composables/nav/navigate-back'
 
 const ORG_INDEX_URL = '/pages-sub/system/org/index'
 

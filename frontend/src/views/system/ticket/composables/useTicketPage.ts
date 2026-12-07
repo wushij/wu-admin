@@ -22,7 +22,7 @@ import {
   type TicketSaveDTO,
   type TicketPageQuery,
 } from '@/api/system/ticket'
-import type { MenuTreeNode } from '@/types/api'
+import { hasPermission as checkPermission } from '@/utils/permission'
 import { DICT_TYPE } from '@/constants/dict'
 import { useDict, getDictDefaultValue, preloadDicts } from '@/composables/useDict'
 import { showSnackbar } from '@/composables/ui/useSnackbar'
@@ -68,17 +68,9 @@ export function useTicketPage() {
     title: [{ required: true, message: '请输入工单标题', trigger: 'blur' }],
   }
 
-  const hasPermission = (permission: string) => {
-    const checkPermissionFromMenus = (menus: MenuTreeNode[] | undefined) => {
-      if (!menus || !Array.isArray(menus)) return false
-      for (const menu of menus) {
-        if (menu.permission === permission) return true
-        if (menu.children?.length && checkPermissionFromMenus(menu.children)) return true
-      }
-      return false
-    }
-    return checkPermissionFromMenus(userStore.menus)
-  }
+  // 统一走 utils/permission：先判超管角色与权限码集合，再回退菜单树。
+  // 不能只查菜单树——后端下发的 menus 已过滤按钮节点，会导致流转等按钮对超管不可见。
+  const hasPermission = (permission: string) => checkPermission(permission)
 
   const canTransitionRow = (row: TicketVO) => {
     if (hasPermission('system:ticket:transition')) return true

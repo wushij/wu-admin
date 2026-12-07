@@ -1,3 +1,6 @@
+import { getClientId, getSecurityConfig } from '@/utils/security-config'
+import { decryptSm4, encryptSm4 } from '@/utils/security/crypto'
+
 export type WsMessageType = 'notice' | 'chat' | 'groupChat' | 'groupAnnouncement' | 'typing' | 'presence' | 'ping' | 'pong' | string
 
 export interface WsPushMessage {
@@ -29,15 +32,63 @@ export interface WsPushMessage {
 
 type WsHandler = (msg: WsPushMessage) => void
 
+/** 与后端 WebSocketCryptoSupport 约定的信封协议标识 */
+const ENVELOPE_ENC = 'SM4-GCM'
+
 let ws: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let reconnectAttempts = 0
+/** 等待会话密钥就绪的重试次数：避免在 session-sign-init 完成前建立明文连接 */
+let keyWaitAttempts = 0
+/**
+ * 连接级会话 SM4 密钥：建立连接时固定，连接期间不随安全配置续期而变化，
+ * 保证与后端握手时从 Redis 读取的密钥一致；重连时重新取。
+ */
+let sessionSm4Key: string | null = null
 const handlers = new Set<WsHandler>()
 
 function getWsUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${proto}://${location.host}/api/ws/message`
+  // 开发环境直连后端 8080：Vite 的 WS 代理会丢失 clientId 查询参数，
+  // 导致服务端握手拿不到会话密钥、消息退化为明文。生产环境仍走同源 Nginx 代理。
+  const base = import.meta.env.DEV
+    ? `${proto}://${location.hostname}:8080/api/ws/message`
+    : `${proto}://${location.host}/api/ws/message`
+  const clientId = getClientId()
+  return clientId ? `${base}?clientId=${encodeURIComponent(clientId)}` : base
+}
+
+/** 解析入站消息：信封消息解密；明文原样返回；信封解密失败返回 null（丢弃） */
+function decodeIncoming(raw: string): string | null {
+  if (!raw) return raw
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('{')) return raw
+  let parsed: { enc?: string; data?: string }
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    // 非合法 JSON，交给上层按原逻辑处理
+    return raw
+  }
+  if (parsed?.enc !== ENVELOPE_ENC) return raw
+  if (!sessionSm4Key) return null
+  try {
+    return decryptSm4(String(parsed.data || ''), sessionSm4Key)
+  } catch {
+    return null
+  }
+}
+
+/** 组装出站消息：有会话密钥时加密为信封，否则明文 */
+function encodeOutgoing(payload: Record<string, unknown>): string {
+  const json = JSON.stringify(payload)
+  if (!sessionSm4Key) return json
+  try {
+    return JSON.stringify({ enc: ENVELOPE_ENC, data: encryptSm4(json, sessionSm4Key) })
+  } catch {
+    return json
+  }
 }
 
 export function connectMessageWebSocket(): void {
@@ -45,6 +96,22 @@ export function connectMessageWebSocket(): void {
     return
   }
 
+  const securityConfig = getSecurityConfig()
+  const currentKey = securityConfig.sm4Key || null
+  const encryptRequired = securityConfig.sm4EncryptEnabled !== false
+  // 加密开启但密钥尚未就绪时短暂等待，避免建立明文连接；加密关闭则直接明文连接
+  if (encryptRequired && !currentKey && keyWaitAttempts < 20) {
+    keyWaitAttempts += 1
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+    }
+    reconnectTimer = setTimeout(() => connectMessageWebSocket(), 500)
+    return
+  }
+  keyWaitAttempts = 0
+
+  // 连接建立时固定密钥，避免连接期间安全配置续期导致两端密钥错配
+  sessionSm4Key = currentKey
   ws = new WebSocket(getWsUrl())
 
   ws.onopen = () => {
@@ -53,8 +120,10 @@ export function connectMessageWebSocket(): void {
   }
 
   ws.onmessage = (ev: MessageEvent) => {
+    const plain = decodeIncoming(ev.data as string)
+    if (!plain) return
     try {
-      const data = JSON.parse(ev.data as string) as WsPushMessage
+      const data = JSON.parse(plain) as WsPushMessage
       handlers.forEach((fn) => fn(data))
     } catch {
       /* ignore malformed payload */
@@ -78,6 +147,8 @@ export function disconnectMessageWebSocket(): void {
     reconnectTimer = null
   }
   reconnectAttempts = 99
+  sessionSm4Key = null
+  keyWaitAttempts = 0
   ws?.close()
   ws = null
 }
@@ -90,7 +161,7 @@ export function onMessageWebSocket(handler: WsHandler): () => void {
 /** 客户端通过 WS 发送（如正在输入） */
 export function sendMessageWebSocket(payload: Record<string, unknown>): void {
   if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(payload))
+    ws.send(encodeOutgoing(payload))
   }
 }
 
@@ -98,7 +169,7 @@ function startHeartbeat(): void {
   stopHeartbeat()
   heartbeatTimer = setInterval(() => {
     if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ping' }))
+      ws.send(encodeOutgoing({ type: 'ping' }))
     }
   }, 25000)
 }

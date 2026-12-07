@@ -1,17 +1,26 @@
-package com.admin.server.modules.${moduleName}.service.${businessName};
+package com.admin.server.business.${moduleName}.application.${businessName};
 
+import com.admin.server.business.${moduleName}.application.dto.${businessName}.${className}DTO;
 import com.admin.server.common.core.PageResult;
-import com.admin.server.modules.${moduleName}.dal.dataobject.${businessName}.${className}DO;
+#if($hasBigDecimal)
+import java.math.BigDecimal;
+#end
+#if($hasLocalDateTime)
+import java.time.LocalDateTime;
+#end
+#if($hasLocalDate)
+import java.time.LocalDate;
+#end
 
 public interface ${className}Service {
 
-    PageResult<${className}DO> page(Integer pageNo, Integer pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaType $column.javaField#end#end);
+    PageResult<${className}DTO> page(Integer pageNo, Integer pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaType $column.javaField#end#end);
 
-    ${className}DO getById(${pkColumn.javaType} id);
+    ${className}DTO getById(${pkColumn.javaType} id);
 
-    void create(${className}DO entity);
+    void create(${className}DTO dto);
 
-    void update(${className}DO entity);
+    void update(${className}DTO dto);
 
     void delete(${pkColumn.javaType} id);
 }

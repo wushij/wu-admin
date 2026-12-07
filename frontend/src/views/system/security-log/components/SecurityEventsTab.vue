@@ -23,7 +23,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="处置动作">
-          <el-select v-model="queryParams.action" placeholder="全部动作" clearable style="width: 130px">
+          <el-select v-model="queryParams.action" placeholder="全部动作" clearable style="width: 150px">
             <el-option label="直接阻断 (403)" value="BLOCKED" />
             <el-option label="触发封禁" value="FORBIDDEN" />
             <el-option label="安全告警" value="WARNING" />

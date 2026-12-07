@@ -276,6 +276,30 @@ CREATE TABLE sys_oper_log (
     INDEX idx_oper_time_status (oper_time, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志表';
 
+-- §7.2.2 操作日志 SM2 链锚签章表（抗抵赖）
+-- 哈希链只能发现「篡改/删除」，无法阻止内部人重算整条链；
+-- 定期把链区间首尾哈希用 SM2 私钥签名后落库，使服务端自身也无法抵赖。
+DROP TABLE IF EXISTS sys_oper_log_anchor;
+CREATE TABLE sys_oper_log_anchor (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    anchor_no VARCHAR(64) NOT NULL COMMENT '链锚编号（UUID，幂等标识）',
+    start_log_id BIGINT NOT NULL COMMENT '锚定区间起始日志ID',
+    end_log_id BIGINT NOT NULL COMMENT '锚定区间结束日志ID',
+    start_hash VARCHAR(64) NOT NULL COMMENT '区间首条日志的 prev_hash',
+    end_hash VARCHAR(64) NOT NULL COMMENT '区间末条日志的 curr_hash',
+    log_count INT NOT NULL DEFAULT 0 COMMENT '区间日志条数',
+    sm2_signature VARCHAR(512) NOT NULL COMMENT 'SM2 私钥对链锚摘要的 DER 签名（hex）',
+    sm2_key_version INT NOT NULL DEFAULT 1 COMMENT '签名使用的 SM2 密钥版本',
+    anchor_type TINYINT NOT NULL DEFAULT 1 COMMENT '锚点类型：1=例行巡检 2=归档封存 3=人工触发',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '是否删除：0=未删除 1=已删除',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_anchor_no (anchor_no),
+    KEY idx_end_log_id (end_log_id),
+    KEY idx_create_time (create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志SM2链锚签章表';
+
 -- §7.2.1 数据加密密钥版本表（国密密钥轮换）
 -- 密文内嵌 v{version} 前缀，解密时按版本取密钥；
 -- 轮换只需新增 ACTIVE 行并把旧行标记 DEPRECATED，存量密文无需立即迁移。
@@ -352,6 +376,7 @@ CREATE TABLE sys_ticket (
     assignee_user_id BIGINT DEFAULT NULL COMMENT '处理人ID',
     deadline DATETIME DEFAULT NULL COMMENT '截止时间',
     closed_time DATETIME DEFAULT NULL COMMENT '关闭时间',
+    version INT NOT NULL DEFAULT 0 COMMENT '版本号（乐观锁）',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     creator VARCHAR(64) DEFAULT '' COMMENT '创建者',
@@ -1007,7 +1032,7 @@ INSERT INTO sys_config_group (group_code, group_name, config_value, remark) VALU
 ('login', '登录配置', '{"captchaEnabled":true,"captchaType":"image","smsLoginEnabled":false,"smsLoginSliderCaptchaEnabled":false,"rememberMe":true,"maxRetryCount":5,"maxRetryCountIp":20,"lockTime":10}', '验证码 image/slider；smsLoginEnabled 短信登录；smsLoginSliderCaptchaEnabled 短信发送前滑块；maxRetryCount 账号锁定阈值；maxRetryCountIp IP 锁定阈值'),
 ('register', '注册配置', '{"enabled":true,"captchaEnabled":true,"captchaType":"image","defaultRoleCode":"user","needAudit":false,"minPasswordLength":6}', '开放注册、验证码类型、默认角色、是否审核'),
 ('thirdParty', '第三方配置', '{"wechat":{"enabled":false,"appId":"","appSecret":""},"alipay":{"enabled":false,"appId":"","privateKey":"","publicKey":""},"github":{"enabled":false,"clientId":"","clientSecret":""},"google":{"enabled":false,"clientId":"","clientSecret":"","redirectUri":""},"tavily":{"enabled":false,"apiKey":"","searchDepth":"basic","maxResults":5,"topic":"general","includeAnswer":true},"webSearch":{"enabled":true,"strategy":"custom_first","fallbackToDuckDuckGo":true,"customProviders":[]}}', '微信/支付宝/GitHub/Google 第三方登录及联网搜索配置'),
-('payment', '支付配置', '{"wechatPay":{"enabled":false,"mchId":"","appId":"","apiV3Key":"","privateKey":"","certSerialNo":"","notifyUrl":""},"alipay":{"enabled":false,"appId":"","privateKey":"","publicKey":"","signType":"RSA2","gatewayUrl":"https://openapi.alipay.com/gateway.do","notifyUrl":"","returnUrl":""}}', '微信/支付宝支付与测试下单'),
+('payment', '支付配置', '{"wechatPay":{"enabled":false,"mchId":"","appId":"","apiV3Key":"","privateKey":"","certSerialNo":"","publicKeyId":"","publicKey":"","notifyUrl":""},"alipay":{"enabled":false,"appId":"","privateKey":"","publicKey":"","signType":"RSA2","gatewayUrl":"https://openapi.alipay.com/gateway.do","notifyUrl":"","returnUrl":""}}', '微信/支付宝支付与测试下单'),
 ('sms', '短信配置', '{"enabled":false,"provider":"aliyunAuth","accessKeyId":"","accessKeySecret":"","signName":"","tencentAppId":"","templateVerifyCode":"100001","templateModifyPhone":"100002","templateResetPassword":"100003","templateBindPhone":"100004","templateVerifyBindPhone":"100005","schemeName":"","codeExpireMinutes":5}', '阿里云短信认证/腾讯云'),
 ('email', '邮件配置', '{"enabled":false,"provider":"qq","host":"smtp.qq.com","port":465,"username":"","password":"","fromName":"wu-admin 系统团队","authEnabled":true,"securityType":"SSL","connectionTimeoutMs":5000,"timeoutMs":5000,"writeTimeoutMs":5000,"encoding":"UTF-8","debug":false,"codeExpireMinutes":5,"codeLength":6,"dailyLimitPerEmail":20,"sendIntervalSeconds":60}', '企业级 SMTP 邮件服务配置：发件人、SSL端口、超时限额与验证码防刷规则'),
 ('security', '安全配置', '{"disableDevtool":false,"isConcurrent":false,"sm4EncryptEnabled":true,"sm2SignEnabled":true,"sm3SignEnabled":true,"timestampEnabled":true,"nonceEnabled":true,"riskBlockScore":80,"riskBanScore":120}', '安全防线与会话：SM4加密（会话密钥）、HMAC-SM3数字签名、时间戳与Nonce防重放、风险分封禁阈值');
@@ -1162,7 +1187,9 @@ INSERT INTO sys_job (id, job_name, job_group, invoke_target, cron_expression, mi
 (3, '群聊消息清理', 'SYSTEM', 'systemJobTask.purgeOldGroupChatMessages', '0 10 3 * * ?', 3, 1, 0, '清理超过 180 天的群聊记录'),
 (4, '调度日志清理', 'SYSTEM', 'systemJobTask.purgeExpiredJobLogs', '0 0 4 ? * SUN', 3, 1, 0, '清理 30 天前的 Quartz 调度执行日志'),
 (5, '已读通知清理', 'SYSTEM', 'systemJobTask.purgeReadNotices', '0 15 3 * * ?', 3, 1, 0, '清理已读且超过 90 天的站内通知'),
-(6, '工单回收站清理', 'SYSTEM', 'systemJobTask.purgeTicketRecycleBin', '0 30 3 * * ?', 3, 1, 0, '彻底删除回收站中超过 30 天的工单');
+(6, '工单回收站清理', 'SYSTEM', 'systemJobTask.purgeTicketRecycleBin', '0 30 3 * * ?', 3, 1, 0, '彻底删除回收站中超过 30 天的工单'),
+(7, '操作日志链锚封存', 'SYSTEM', 'systemJobTask.sealOperLogAnchors', '0 0 1 * * ?', 3, 1, 0, '每日为新增操作日志封存 SM2 链锚（抗抵赖）'),
+(8, '操作日志链锚巡检', 'SYSTEM', 'systemJobTask.verifyOperLogAnchors', '0 30 1 * * ?', 3, 1, 0, '每日校验全部链锚的 SM2 签名与区间哈希链');
 
 -- 用户 ↔ 角色
 INSERT INTO sys_user_role (user_id, role_id) VALUES
@@ -1283,7 +1310,7 @@ INSERT INTO sys_config_group (group_code, group_name, config_value, remark) VALU
  '{"wechat":{"enabled":false,"appId":"","appSecret":""},"alipay":{"enabled":false,"appId":"","privateKey":"","publicKey":""},"github":{"enabled":false,"clientId":"","clientSecret":""},"google":{"enabled":false,"clientId":"","clientSecret":"","redirectUri":""},"tavily":{"enabled":false,"apiKey":"","searchDepth":"basic","maxResults":5,"topic":"general","includeAnswer":true},"webSearch":{"enabled":true,"strategy":"custom_first","fallbackToDuckDuckGo":true,"customProviders":[]}}',
  '微信/支付宝/GitHub/Google 第三方登录及联网搜索密钥'),
 ('payment', '支付配置',
- '{"wechatPay":{"enabled":false,"mchId":"","appId":"","apiV3Key":"","privateKey":"","certSerialNo":"","notifyUrl":""},"alipay":{"enabled":false,"appId":"","privateKey":"","publicKey":"","signType":"RSA2","gatewayUrl":"https://openapi.alipay.com/gateway.do","notifyUrl":"","returnUrl":""}}',
+ '{"wechatPay":{"enabled":false,"mchId":"","appId":"","apiV3Key":"","privateKey":"","certSerialNo":"","publicKeyId":"","publicKey":"","notifyUrl":""},"alipay":{"enabled":false,"appId":"","privateKey":"","publicKey":"","signType":"RSA2","gatewayUrl":"https://openapi.alipay.com/gateway.do","notifyUrl":"","returnUrl":""}}',
  '微信/支付宝支付与测试下单'),
 ('ai', 'AI助手配置',
  '{"globalKnowledge":"","answerScope":"focus","tokensPerUserDaily":100000,"roleTokenQuotas":[]}',
@@ -1842,7 +1869,9 @@ INSERT IGNORE INTO sys_job (id, job_name, job_group, invoke_target, cron_express
 (3, '群聊消息清理', 'SYSTEM', 'systemJobTask.purgeOldGroupChatMessages', '0 10 3 * * ?', 3, 1, 0, '清理超过 180 天的群聊记录'),
 (4, '调度日志清理', 'SYSTEM', 'systemJobTask.purgeExpiredJobLogs', '0 0 4 ? * SUN', 3, 1, 0, '清理 30 天前的 Quartz 调度执行日志'),
 (5, '已读通知清理', 'SYSTEM', 'systemJobTask.purgeReadNotices', '0 15 3 * * ?', 3, 1, 0, '清理已读且超过 90 天的站内通知'),
-(6, '工单回收站清理', 'SYSTEM', 'systemJobTask.purgeTicketRecycleBin', '0 30 3 * * ?', 3, 1, 0, '彻底删除回收站中超过 30 天的工单');
+(6, '工单回收站清理', 'SYSTEM', 'systemJobTask.purgeTicketRecycleBin', '0 30 3 * * ?', 3, 1, 0, '彻底删除回收站中超过 30 天的工单'),
+(7, '操作日志链锚封存', 'SYSTEM', 'systemJobTask.sealOperLogAnchors', '0 0 1 * * ?', 3, 1, 0, '每日为新增操作日志封存 SM2 链锚（抗抵赖）'),
+(8, '操作日志链锚巡检', 'SYSTEM', 'systemJobTask.verifyOperLogAnchors', '0 30 1 * * ?', 3, 1, 0, '每日校验全部链锚的 SM2 签名与区间哈希链');
 
 -- [附录·字典] 工单/审批业务字典（type 4～7）
 INSERT INTO sys_dict_type (id, dict_name, dict_type, status, remark) VALUES
@@ -2343,3 +2372,65 @@ UPDATE sys_menu SET icon = 'Workflow' WHERE id = 8 OR path = '/workflow';
 UPDATE sys_menu SET sort = 5 WHERE id = 130;
 UPDATE sys_menu SET sort = 6 WHERE id = 163;
 UPDATE sys_menu SET sort = 7 WHERE id = 160;
+-- =============================================================
+-- 支付订单落库
+--
+-- 背景：原实现用 ConcurrentHashMap 在内存中保存测试支付订单，
+--       服务重启即丢单，且多实例之间不共享，回调对账无法闭环。
+-- 变更：新增 sys_pay_order 表，PayOrderStore 改为数据库实现。
+-- 幂等：order_no 唯一键；markPaid 使用条件更新（仅 PENDING 可转 PAID），
+--       重复回调不会重复处理。
+-- 回滚：DROP TABLE sys_pay_order;
+-- =============================================================
+
+DROP TABLE IF EXISTS sys_pay_order;
+CREATE TABLE sys_pay_order (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键ID',
+    order_no VARCHAR(64) NOT NULL COMMENT '业务订单号',
+    pay_type VARCHAR(16) NOT NULL COMMENT '支付方式：wechat/alipay',
+    subject VARCHAR(128) NOT NULL DEFAULT '支付测试订单' COMMENT '订单标题',
+    status VARCHAR(24) NOT NULL DEFAULT 'PENDING' COMMENT '状态：PENDING(待支付)/PAID(已支付)/REFUNDING(退款中)/PARTIAL_REFUNDED(部分退款)/REFUNDED(已退款)/CLOSED(已关闭)',
+    transaction_id VARCHAR(128) DEFAULT NULL COMMENT '第三方交易号',
+    amount VARCHAR(32) DEFAULT NULL COMMENT '金额（元，字符串保留原始精度）',
+    amount_cents BIGINT NOT NULL DEFAULT 0 COMMENT '订单实付金额（分）',
+    refunded_cents BIGINT NOT NULL DEFAULT 0 COMMENT '累计已退款金额（分）',
+    latest_refund_no VARCHAR(64) DEFAULT NULL COMMENT '最近一次退款单号',
+    latest_refund_status VARCHAR(24) DEFAULT NULL COMMENT '最近一次退款状态：PROCESSING/SUCCESS/FAILED/CLOSED/ABNORMAL',
+    paid_time DATETIME DEFAULT NULL COMMENT '支付时间',
+    refund_time DATETIME DEFAULT NULL COMMENT '最近退款成功时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    creator VARCHAR(64) DEFAULT '' COMMENT '创建者',
+    updater VARCHAR(64) DEFAULT '' COMMENT '更新者',
+    deleted TINYINT DEFAULT 0 COMMENT '是否删除',
+    UNIQUE KEY uk_order_no (order_no),
+    INDEX idx_status (status),
+    INDEX idx_pay_type (pay_type),
+    INDEX idx_create_time (create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付订单表';
+
+DROP TABLE IF EXISTS sys_pay_refund;
+CREATE TABLE sys_pay_refund (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    refund_no VARCHAR(64) NOT NULL COMMENT '商户退款单号（全局唯一）',
+    order_no VARCHAR(64) NOT NULL COMMENT '关联业务订单号',
+    pay_type VARCHAR(16) NOT NULL COMMENT '支付渠道：wechat/alipay',
+    refund_cents BIGINT NOT NULL DEFAULT 0 COMMENT '本次退款金额（分）',
+    total_cents BIGINT NOT NULL DEFAULT 0 COMMENT '原订单实付总金额（分）',
+    reason VARCHAR(255) NOT NULL DEFAULT '' COMMENT '退款原因',
+    status VARCHAR(24) NOT NULL DEFAULT 'PROCESSING' COMMENT '退款状态：PROCESSING(退款中)/SUCCESS(退款成功)/FAILED(退款失败)/CLOSED(退款关闭)/ABNORMAL(退款异常)',
+    channel_refund_id VARCHAR(128) DEFAULT NULL COMMENT '第三方退款流水号（微信refund_id/支付宝trade_no）',
+    fail_msg VARCHAR(512) DEFAULT NULL COMMENT '失败或异常信息',
+    operator_id BIGINT DEFAULT NULL COMMENT '发起操作人ID',
+    operator_name VARCHAR(64) DEFAULT '' COMMENT '发起操作人名称',
+    refunded_time DATETIME DEFAULT NULL COMMENT '退款成功时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    creator VARCHAR(64) DEFAULT '' COMMENT '创建者',
+    updater VARCHAR(64) DEFAULT '' COMMENT '更新者',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '删除标志：0=未删除 1=已删除',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_refund_no (refund_no, deleted),
+    INDEX idx_order_no (order_no),
+    INDEX idx_status_create_time (status, create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付退款单表';

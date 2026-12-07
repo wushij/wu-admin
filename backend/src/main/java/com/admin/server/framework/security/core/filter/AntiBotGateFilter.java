@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core.filter;
+import lombok.RequiredArgsConstructor;
 
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.security.core.HoneypotPaths;
@@ -38,6 +39,7 @@ import java.util.Set;
 @Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 5)
+@RequiredArgsConstructor
 public class AntiBotGateFilter extends OncePerRequestFilter {
 
     /** 健康检查、站点图标、错误页不参与嗅探，避免监控探针被误伤 */
@@ -63,20 +65,15 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
     private static final String EXPORT_KEY_PREFIX = "security:risk:export:";
     private static final String COOLDOWN_KEY_PREFIX = "security:risk:cd:";
 
-    @Resource
-    private RiskScoringApi antiBotRiskService;
+    private final RiskScoringApi antiBotRiskService;
 
-    @Resource
-    private ApiErrorResponseWriter errorResponseWriter;
+    private final ApiErrorResponseWriter errorResponseWriter;
 
-    @Resource
-    private DynamicConfigProvider dynamicConfigProvider;
+    private final DynamicConfigProvider dynamicConfigProvider;
 
-    @Resource
-    private RedissonClient redissonClient;
+    private final RedissonClient redissonClient;
 
-    @Resource
-    private SliderChallengeVerifier sliderCaptchaService;
+    private final SliderChallengeVerifier sliderCaptchaService;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

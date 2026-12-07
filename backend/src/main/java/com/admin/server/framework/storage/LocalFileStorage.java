@@ -1,4 +1,5 @@
 package com.admin.server.framework.storage;
+import lombok.RequiredArgsConstructor;
 
 import com.admin.server.framework.config.DynamicConfigProvider;
 import org.springframework.stereotype.Component;
@@ -13,13 +14,12 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 
 @Component
+@RequiredArgsConstructor
 public class LocalFileStorage {
 
-    @Resource
-    private FileStorageProperties properties;
+    private final FileStorageProperties properties;
 
-    @Resource
-    private DynamicConfigProvider dynamicConfigProvider;
+    private final DynamicConfigProvider dynamicConfigProvider;
 
     public String getBasePath() {
         return properties.getLocalPath();

@@ -143,7 +143,6 @@
         <el-input
           v-model="form.apiKey"
           type="password"
-          show-password
           :placeholder="form.id && editHasKey ? '留空表示不修改已保存的 Key' : '请输入 API Key'"
           autocomplete="new-password"
         />

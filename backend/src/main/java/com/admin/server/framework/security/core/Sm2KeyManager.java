@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core;
+import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
  * <p>私钥不会出现在任何接口响应或日志中；需要轮换时调用 {@link #rotate()}。
  */
 @Component
+@RequiredArgsConstructor
 public class Sm2KeyManager {
 
     private static final Logger log = LoggerFactory.getLogger(Sm2KeyManager.class);
@@ -36,8 +38,7 @@ public class Sm2KeyManager {
     private static final String FIELD_PUBLIC_KEY = "publicKey";
     private static final String FIELD_PRIVATE_KEY = "privateKey";
 
-    @Resource
-    private StringRedisTemplate stringRedisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
 
     /** 进程内缓存，避免每次请求都读 Redis */
     private volatile Sm2Util.Sm2KeyPair cachedKeyPair;

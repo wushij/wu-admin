@@ -242,7 +242,7 @@
 
 | 维度 | 说明 |
 |------|------|
-| **分层约定** | `modules/*` → `framework` → `common`（`framework` 禁止引用 `modules`） |
+| **分层约定** | `platform/*`、`business/*` → `framework` → `common`；模块间只走 `api/` 契约（ArchUnit 强制） |
 | **安全链** | `AuthorizationQueryFilter`（Cookie/Header/URL Token 解析）→ `SecurityHeadersFilter`（安全响应头）→ `AntiBotGateFilter`（全路径 IP 封禁 / UA 指纹）→ `ApiSecurityFilter`（时间戳 / Nonce / 签名 / SM4-GCM）→ `SaTokenAuthenticationFilter`（登录态兜底校验）→ `RequirePermissionAspect`（`@RequirePermission` 权限求值）→ `GlobalExceptionHandler`（401/403 JSON） |
 | **组织隔离** | 登录用户 → 角色 `data_scope` → 可见部门集合 → 用户/组织/文件/工单/审批/日志列表统一过滤；超级管理员不受限制 |
 | **文件存储** | `RoutingFileStorageService` 统一门面（local/MinIO/OSS/COS），写走当前引擎、读跨引擎回退、删按记录引擎；`StorageFileController` 统一流式输出 |
@@ -266,15 +266,24 @@
 
 ### 1. 初始化数据库
 
-```bash
-# 本地开发（库名 wu-admin）
-mysql -u root -p < sql/admin_platform_dev.sql
+后端已接入 Flyway 版本化迁移，**启动应用即自动建表/升级**，无需手工执行全量脚本：
 
-# 生产环境（库名 wuadmin）
-mysql -u wuadmin -p wuadmin < sql/admin_platform_prod.sql
+```bash
+# 1）先创建空库（Flyway 只负责库内对象，不负责建库）
+mysql -u root -p -e "CREATE DATABASE \`wu-admin\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+# 2）启动后端，Flyway 自动执行 V1 基线（建表 + 种子数据）
+cd backend && mvn spring-boot:run -DskipTests
 ```
 
-> 切勿对已有表的生产库执行全量脚本（含 DROP）。已有库升级前请先备份，并按发布包内的增量脚本处理。
+| 场景 | 行为 |
+| --- | --- |
+| 全新空库 | 自动执行 `db/migration/V1__baseline_schema.sql`（47 张表 + 初始数据） |
+| 已有库（无 `flyway_schema_history`） | 自动 baseline 到 V1，**不会**重复执行 DROP/CREATE，仅执行 V2 之后的增量 |
+| 后续结构变更 | 在 `backend/src/main/resources/db/migration/` 新增 `V2__xxx.sql`、`V3__xxx.sql`，启动自动执行 |
+
+> `sql/admin_platform_dev.sql`、`sql/admin_platform_prod.sql` 保留作为手工初始化/灾难恢复的完整快照；`sql/migration/` 下的历史脚本已归档，**禁止再新增**，新变更一律走 Flyway。
+> 生产库升级前仍须先备份；Flyway 需要数据库账号具备 DDL 权限。
 
 ### 2. 启动 Redis
 
@@ -366,13 +375,17 @@ wu-admin/
 │       │   │   ├── storage/       # 多引擎存储路由门面（local / MinIO / COS / OSS）与流式访问
 │       │   │   ├── web/           # 全局异常捕获、Token 提取解析、安全响应头等 Web 支撑
 │       │   │   └── websocket/     # WebSocket 连接鉴权与实时消息推送
-│       │   └── modules/           # 业务模块层（按高内聚业务领域垂直拆分，内聚四层架构）
-│       │       ├── system/        # 系统管理（用户/角色/菜单/组织/岗位/字典/配置/安全风控/审计日志等）
-│       │       ├── infra/         # 基础设施（文件管理/代码生成/任务调度/系统监控/回收站/通用导出等）
-│       │       ├── trade/         # 交易集成（微信 Native/支付宝支付、短信双通道、邮件 SMTP 发信）
-│       │       ├── ticket/        # 工单审批（工单全生命周期流转、通用审批流引擎、用户注册审批流）
-│       │       ├── message/       # 消息通讯（站内信公告、企业 IM 私聊/群聊、@提及、群公告）
-│       │       └── ai/            # AI 管理（SSE 流式对话、模型配置、知识库 RAG、对话日志审计）
+│       │   ├── platform/         # 平台底座（六个上下文，模块间只走 api/ 契约）
+│       │   │   ├── iam/          # 用户/角色/菜单/部门/岗位/字典/认证
+│       │   │   ├── config/       # 系统配置/登录日志/工作台
+│       │   │   ├── security/     # 风控/蜜罐/安全事件/密钥版本
+│       │   │   ├── messaging/    # 站内信/公告/聊天/短信/邮件
+│       │   │   ├── support/      # 文件/代码生成/定时任务/监控/操作日志/回收站/导出
+│       │   │   └── assistant/    # AI 对话/RAG 知识库/联网检索/工具调用
+│       │   ├── business/         # 业务域（独立 api 契约 + DDD 分层）
+│       │   │   ├── workorder/    # 工单 + 审批（聚合根/领域事件/状态机）
+│       │   │   └── payment/      # 支付订单 + 退款（金额分单位/回调幂等/乐观锁）
+│       │   └── shared/           # 共享内核（AggregateRoot/ValueObject/DomainEvent）
 │       ├── main/resources/
 │       │   ├── application.yml / application-dev.yml / application-prod.yml
 │       │   ├── ip2region/         # IP 归属地 xdb 库（git 忽略）
@@ -438,39 +451,60 @@ wu-admin/
 └── data/                          # 本地开发态上传与数据目录（git 忽略）
 ```
 
-### 后端包分层与四层架构约定
+### 后端包分层与模块边界约定
 
-后端采用 **「全局单向分层 + 业务模块四层内聚」** 的架构组织规范。
+后端采用 **「模块化单体 + 轻量 DDD」**：全局按平台底座与业务域分包，模块内部按职责分层，模块之间只允许通过 `api/` 契约通信。
 
-#### 1. 全局分层依赖规则
-- **依赖方向**：`modules/*` → `framework` → `common`，严格单向依赖。
-- **解耦约束**：
-  - `framework` 严禁反向依赖 `modules`（保证通用基础设施可独立抽取为公共 Starter）；
-  - `common` 保持 0 业务依赖，仅提供基础通用规范与纯工具类；
-  - 业务模块之间禁止双向或循环依赖，模块间业务协作通过各自暴露的 Service 接口解耦。
-
-#### 2. 业务模块内部标准四层结构（modules/<module>/）
-每个业务模块内部遵循标准的领域四层架构，职责边界高度清晰：
+#### 1. 全局目录与依赖方向
 
 ```
-modules/<module_name>/
-├── api/             # ① 表现层（Controller / Web API）
-│   ├── <domain>/    # 接收 HTTP 请求，进行参数校验，调用 Service 业务，组装统一响应体 CommonResult
-│   └── vo/          # 视图传输对象（ReqVO 入参、RespVO 出参、PageReqVO 分页入参）
-├── service/         # ② 业务逻辑层（Service）
-│   ├── <domain>/    # 业务接口定义（单一职责，清晰表达业务行为）
-│   └── <domain>/impl/ # 业务实现类（编排业务逻辑、事务控制 @Transactional、多源数据装配、外部调用）
-├── dal/             # ③ 数据访问层（DAL: Data Access Layer）
-│   ├── dataobject/  # DO 实体类（对应数据库表，继承 BaseDO，承载持久化状态）
-│   ├── mysql/       # MyBatis-Plus Mapper 接口及 XML（按领域分包，纯 SQL 与条件构造）
-│   └── redis/       # 模块专属的 Redis 缓存操作 / DAO（如适用）
-├── convert/         # ④ 实体转换层（Convert）
-│   └── <domain>/    # DO 与 VO/DTO 之间的属性互转映射（MapStruct / BeanMappingUtils）
-└── framework/       # 模块专属扩展（模块级特定配置、适配器，如 Security 蜜罐、配置中心 Provider 等）
+com.admin.server/
+├── common/       # 纯通用件（CommonResult、PageResult、BusinessException、工具），0 业务依赖
+├── framework/    # 技术基础设施（安全链、MyBatis、Redis、存储、Web、WebSocket、Quartz、日志、导出）
+├── shared/       # 共享内核（AggregateRoot、ValueObject、DomainEvent、DomainException）
+├── platform/     # 平台底座：iam / config / security / messaging / support / assistant
+└── business/     # 业务域：workorder（工单+审批）、payment（支付）
 ```
 
-- **调用流转红线**：调用链路严格按 `api` → `service` → `dal` 单向流转；严禁 Controller 绕过 Service 直接注入 Mapper 进行数据读写；严禁 `dal` 反向引用 `service`。
-- **实体收拢规范**：数据库实体必须放置在各模块的 `dal/dataobject/` 目录下，Mapper 接口与 XML 统一置于 `dal/mysql/`，保持各模块目录骨架一致。
+依赖方向：
+
+- `platform/*`、`business/*` → `framework` → `common`，严格单向；`framework`/`common` 禁止反向依赖业务。
+- `business/*` 只能依赖 `platform/*/api`，禁止触碰 platform 的 application/infrastructure/interfaces。
+- `business` 模块之间只能通过 `api/` 契约通信，禁止直连 `api.impl`。
+- `platform` 六个模块之间只能通过对方 `api/` 通信，禁止直连 application/infrastructure/interfaces。
+
+以上规则由 `backend/src/test/java/com/admin/server/architecture/ModuleDependencyTest.java` 用 ArchUnit 强制校验，CI 中 `mvn test` 失败即阻断合并。
+
+#### 2. 模块内部五层结构
+
+```
+platform|business/<module>/
+├── api/             # 跨模块契约：纯数据 DTO / record 与 Facade 接口，不依赖实现层
+├── interfaces/      # 外部接入：Controller、ReqVO/RespVO、Command/Query 对象
+├── application/     # 用例编排：AppService / QueryService、事务边界、端口与 Facade 实现
+├── domain/          # 领域层：聚合根、值对象、领域事件、仓储接口（workorder/payment 使用）
+└── infrastructure/  # 技术实现：PO、Mapper、仓储实现、外部系统防腐 Client
+```
+
+- **契约与实现分离**：`api/` 只放 Facade 接口、纯数据 DTO 与跨模块集成事件，不得放实现类；Facade 实现放 `api/impl/`（就近契约）或 `application/`（作为应用服务编排的一部分），两处均为合法位置。
+- **领域层零框架依赖**：`domain/` 不引用 Spring / MyBatis / common / framework，可脱离容器单测。
+- **PO 不泄露**：`business/*` 的 `interfaces`、`api`、`domain` 不得依赖 `infrastructure.persistence.po`；`platform/*` 属「分层不建模」档位，其 `interfaces` 允许直接以 PO 作为 CRUD 数据载体，但 `api`、`domain` 仍严格禁 PO。
+- **跨模块调用统一走对方 `api/` Facade**，禁止直接注入兄弟模块的 Service/Mapper/DO。
+- **跨模块事件归属**：集成事件定义在发布方或语义所有方的 `api/` 包，禁止放入 `shared/`。`shared/` 只承载 `AggregateRoot`、`ValueObject`、`DomainEvent`、`DomainException` 等通用抽象，不得出现具体业务事件。
+
+**模块建模档位**（按业务复杂度选择，同一模块内保持一致）：
+
+| 档位 | 适用模块 | 结构要求 |
+| --- | --- | --- |
+| 分层不建模 | `platform/iam`、`config`、`security`、`messaging`、`support`、`assistant` | 五层齐备但省略 `domain/`；`interfaces` 可直接使用 PO，`api` 只放 Facade、DTO 与集成事件 |
+| 轻量端口 | `business/payment` | `interfaces` + `application`（含 `port`）+ `infrastructure`；领域规则以无框架依赖的值对象与策略表达，暂不建聚合根与领域事件；出现跨模块消费方时再补 `api/` |
+| 完整 DDD | `business/workorder` | 五层齐备：聚合根、值对象、领域事件、仓储接口、防腐 Client、`api/` 契约与 After-Commit 事件发布 |
+
+> 代码生成器默认产出「轻量端口」档骨架（无 `domain/`、无 `api/`）；需要「完整 DDD」档时，以 `business/workorder` 为参照手工补齐聚合根、领域事件与仓储接口。
+
+#### 3. 数据库迁移
+
+结构变更统一走 Flyway：`backend/src/main/resources/db/migration/`，`V1__baseline_schema.sql` 为基线，后续按 `V2__xxx.sql` 递增。存量库首次启动自动 baseline 到 V1，不会重复执行基线；`sql/migration/` 下历史脚本仅作追溯归档。
 
 ### PC 前端目录分层约定
 
@@ -487,6 +521,7 @@ frontend/src/
 │   ├── auth/              # 登录认证与滑块验证码
 │   ├── chat/              # 企业 IM 聊天公用组件
 │   ├── earth/             # 3D 监控地球（Three.js）
+│   ├── ui/                # 通用 UI 原子件（AlertDialog、Snackbar、菜单图标体系等）
 │   └── ...                # DictSelect、DictTag、IconSelect 等通用原子组件
 ├── composables/           # 组合式函数：跨页面状态与业务逻辑复用（useDict、useStreamingMarkdown 等）
 ├── utils/                 # 领域纯工具库：无 Vue 响应式依赖的纯函数（禁止包含 ref/reactive）
@@ -494,6 +529,7 @@ frontend/src/
 │   ├── security/          # 国密 SM2/SM4 密码与数据加解密、安全配置辅助
 │   ├── tree/              # 菜单树、组织树的递归构建与平铺
 │   └── permission.ts      # 纯权限判断工具（彻底解耦 Router 路由守卫与 Directives 自定义指令）
+├── plugins/               # 全局插件安装：启动期装配（Element Plus Tooltip 默认行为覆盖等）
 ├── directives/            # 自定义指令：v-permission / v-role（按钮级鉴权）
 ├── router/                # 路由配置、静态路由与动态权限路由守卫
 ├── store/                 # Pinia 全局状态管理
@@ -505,8 +541,9 @@ frontend/src/
 - **前端架构约束**：
   1. `core/http/` 承载唯一 Axios 实例与安全加解密，禁止在页面或工具层重复创建请求客户端；
   2. 页面之间禁止相对路径跨模块引用彼此内部私有组件，跨页面复用组件必须提升到 `components/`；
-  3. `utils/` 严格为无副作用纯函数，严禁引入 Vue 响应式 API（`ref` / `reactive` / `computed`）或 Pinia store；
-  4. 路由守卫鉴权必须依赖 `utils/permission.ts` 纯函数，彻底切断路由对指令层的反向依赖。
+  3. `utils/` 严格为无副作用纯函数，严禁引入 Vue 响应式 API（`ref` / `reactive` / `computed`）、Vue 组件定义或 Pinia store；图标解析等依赖 Vue 组件的能力归 `components/ui/`，全局插件安装归 `plugins/`，带生命周期的响应式逻辑归 `composables/`；
+  4. 路由守卫鉴权必须依赖 `utils/permission.ts` 纯函数，彻底切断路由对指令层的反向依赖；
+  5. **blob 例外条款**：文件下载、预览与导出等二进制场景允许在 `api/` 或 `utils/` 直接调用全局 `axios`（`responseType: 'blob'`），因为 `core/http/` 的响应拦截器按 JSON 报文解包；但必须显式设置 `/api` 前缀与 `withCredentials: true`，且严禁新建 axios 实例。当前例外点：`api/system/file/index.ts`、`utils/exportDownload.ts`、`views/tool/gen/composables/useGenPage.ts`。
 
 ### 移动端目录分层约定
 
@@ -535,7 +572,7 @@ uniapp/src/
   4. `api/` 不写业务编排、不操作页面状态、不引用组件；
   5. 新增组件先判断归属：纯 UI → `base`；页面骨架 → `layout`；单领域 → `business/<domain>`；跨领域业务语义 → `business/shared`；
   6. 同一目录出现第二个业务概念时必须下钻子目录，不允许平铺堆积；
-  7. 单个 `.vue` 超过 500 行应按业务块拆分子组件；目前 `pages-sub/system/config`、`security`、`file` 与 `pages-sub/monitor/api-access` 仍是待拆的超大页面；
+  7. 单个 `.vue` 超过 500 行应按业务块拆分子组件；当前仍有 15 个页面待拆：`system/security`（1060）、`system/file`（915）、`monitor/api-access`（861）、`ai/model/form`（786）、`system/config`（779）、`monitor/cache`（687）、`system/user/detail`（683）、`mine/password`（640）、`ai/knowledge/detail`（620）、`ai/model/index`（605）、`monitor/job`（587）、`login`（546）、`ai/knowledge/index`（534）、`log/oper-log`（514）、`system/recycle`（501）；
   8. 分包 `pages-sub/ai` 已完整集成模型配置（`model/`）、对话日志（`log/`）与知识库管理（`knowledge/`）。
 
 ---

@@ -139,7 +139,7 @@ import {
 } from '@/composables/system/useOperLog'
 import { pageOperLog, deleteOperLog, cleanOperLog } from '@/api/system/oper-log'
 import { formatDateTime } from '@/utils/display/format'
-import { showConfirm } from '@/utils/app-dialog'
+import { showConfirm } from '@/composables/ui/dialog'
 import { showSuccessToast } from '@/utils/app-toast'
 import type { OperLogVO } from '@/types/system'
 

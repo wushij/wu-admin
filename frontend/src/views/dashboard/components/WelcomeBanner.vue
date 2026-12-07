@@ -93,7 +93,7 @@ import {
   DataLine,
   Connection,
 } from '@element-plus/icons-vue'
-import { AiModel } from '@/utils/menu-icon'
+import { AiModel } from '@/components/ui/menu-icons'
 import type { DashboardStats } from '@/api/dashboard'
 import { useSpotlight } from '@/composables/useMotion'
 import CountUpNumber from '@/components/ui/CountUpNumber.vue'

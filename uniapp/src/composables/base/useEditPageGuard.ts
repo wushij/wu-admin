@@ -1,7 +1,7 @@
 import { onMounted, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import { useFormDirty } from '@/composables/base/useFormDirty'
 import { useUnsavedLeaveGuard } from '@/composables/base/useUnsavedLeaveGuard'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 
 /** 编辑页：脏检查 + 返回拦截，loading 结束后自动建立基线 */
 export function useEditPageGuard(

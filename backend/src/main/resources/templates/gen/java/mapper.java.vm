@@ -1,6 +1,6 @@
-package com.admin.server.modules.${moduleName}.dal.mysql.${businessName};
+package com.admin.server.business.${moduleName}.infrastructure.persistence.mapper.${businessName};
 
-import com.admin.server.modules.${moduleName}.dal.dataobject.${businessName}.${className}DO;
+import com.admin.server.business.${moduleName}.infrastructure.persistence.po.${businessName}.${className}PO;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 
@@ -8,5 +8,5 @@ import org.apache.ibatis.annotations.Mapper;
  * ${functionName} Mapper
  */
 @Mapper
-public interface ${className}Mapper extends BaseMapper<${className}DO> {
+public interface ${className}Mapper extends BaseMapper<${className}PO> {
 }

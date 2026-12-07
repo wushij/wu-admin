@@ -30,8 +30,8 @@ import {
   buildValueYAxis,
   createGradientAreaLineSeries,
   readChartTheme,
-  useChartThemeObserver,
 } from '@/utils/chartTheme'
+import { useChartThemeObserver } from '@/composables/useChartThemeObserver'
 
 /** 表格固定高度，避免切换筛选时行数变化导致页面跳动 */
 const KEYS_TABLE_HEIGHT = 480

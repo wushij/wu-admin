@@ -1,15 +1,28 @@
-package com.admin.server.modules.${moduleName}.api.${businessName};
+package com.admin.server.business.${moduleName}.interfaces.controller.${businessName};
 
+import com.admin.server.business.${moduleName}.application.${businessName}.${className}Service;
+import com.admin.server.business.${moduleName}.application.dto.${businessName}.${className}DTO;
+import com.admin.server.business.${moduleName}.interfaces.dto.${businessName}.${className}SaveReqVO;
+import com.admin.server.business.${moduleName}.interfaces.vo.${businessName}.${className}VO;
 import com.admin.server.common.core.CommonResult;
 import com.admin.server.common.core.PageResult;
+import com.admin.server.common.util.BeanMappingUtils;
 import com.admin.server.framework.log.annotation.Log;
-import com.admin.server.modules.system.dal.dataobject.${businessName}.${className}DO;
-import com.admin.server.modules.system.service.${businessName}.${className}Service;
+import com.admin.server.framework.security.api.RequirePermission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import com.admin.server.framework.security.api.RequirePermission;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+#if($hasBigDecimal)
+import java.math.BigDecimal;
+#end
+#if($hasLocalDateTime)
+import java.time.LocalDateTime;
+#end
+#if($hasLocalDate)
+import java.time.LocalDate;
+#end
 
 @Tag(name = "${functionName}")
 @RestController
@@ -22,26 +35,27 @@ public class ${className}Controller {
     @GetMapping("/page")
     @Operation(summary = "${functionName}分页")
     @RequirePermission(value = "${permPrefix}:list", type = RequirePermission.Type.READ)
-    public CommonResult<PageResult<${className}DO>> page(
+    public CommonResult<PageResult<${className}VO>> page(
             @RequestParam(defaultValue = "1") Integer pageNo,
             @RequestParam(defaultValue = "10") Integer pageSize#foreach($column in $columns)#if($column.isQuery == 1),
             @RequestParam(required = false) $column.javaType $column.javaField#end#end) {
-        return CommonResult.success(${classname}Service.page(pageNo, pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaField#end#end));
+        PageResult<${className}DTO> pageResult = ${classname}Service.page(pageNo, pageSize#foreach($column in $columns)#if($column.isQuery == 1), $column.javaField#end#end);
+        return CommonResult.success(BeanMappingUtils.copyPageProperties(pageResult, ${className}VO.class));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "${functionName}详情")
     @RequirePermission(value = "${permPrefix}:list", type = RequirePermission.Type.READ)
-    public CommonResult<${className}DO> detail(@PathVariable ${pkColumn.javaType} id) {
-        return CommonResult.success(${classname}Service.getById(id));
+    public CommonResult<${className}VO> detail(@PathVariable ${pkColumn.javaType} id) {
+        return CommonResult.success(BeanMappingUtils.copyProperties(${classname}Service.getById(id), ${className}VO.class));
     }
 
     @PostMapping
     @Operation(summary = "新增${functionName}")
     @RequirePermission("${permPrefix}:create")
     @Log(title = "${functionName}", businessType = Log.BusinessType.INSERT)
-    public CommonResult<Boolean> create(@RequestBody ${className}DO entity) {
-        ${classname}Service.create(entity);
+    public CommonResult<Boolean> create(@Validated @RequestBody ${className}SaveReqVO reqVO) {
+        ${classname}Service.create(BeanMappingUtils.copyProperties(reqVO, ${className}DTO.class));
         return CommonResult.success(true);
     }
 
@@ -49,8 +63,8 @@ public class ${className}Controller {
     @Operation(summary = "修改${functionName}")
     @RequirePermission("${permPrefix}:update")
     @Log(title = "${functionName}", businessType = Log.BusinessType.UPDATE)
-    public CommonResult<Boolean> update(@RequestBody ${className}DO entity) {
-        ${classname}Service.update(entity);
+    public CommonResult<Boolean> update(@Validated @RequestBody ${className}SaveReqVO reqVO) {
+        ${classname}Service.update(BeanMappingUtils.copyProperties(reqVO, ${className}DTO.class));
         return CommonResult.success(true);
     }
 

@@ -9,6 +9,9 @@ import {
   testEmail,
   testPayment,
   getPayOrderStatus,
+  getRecentPayOrders,
+  syncPayOrder,
+  refundPayOrder,
   getRecentSmsLogs,
   getSmsLogs,
   getRecentEmailLogs,
@@ -30,6 +33,7 @@ import type {
   SmsAdminConfig,
   SmsLogRecord,
   EmailLogRecord,
+  PayOrderRecord,
   StorageConfigDTO,
   StorageConfigVO,
   StorageEngineType,
@@ -224,6 +228,8 @@ const PAYMENT_DEFAULTS: PaymentConfig = {
     apiV3Key: '',
     privateKey: '',
     certSerialNo: '',
+    publicKeyId: '',
+    publicKey: '',
     notifyUrl: '',
   },
   alipay: {
@@ -326,6 +332,12 @@ function mergeLoadedConfig<K extends ConfigGroupCode>(code: K, raw: string | und
   if (code === 'register') {
     merged = normalizeRegister(merged as RegisterAdminConfig)
   }
+  if (code === 'payment') {
+    const pay = merged as PaymentConfig
+    pay.wechatPay = { ...PAYMENT_DEFAULTS.wechatPay, ...(pay.wechatPay || {}) }
+    pay.alipay = { ...PAYMENT_DEFAULTS.alipay, ...(pay.alipay || {}) }
+    merged = pay
+  }
   return merged
 }
 
@@ -340,6 +352,8 @@ export function useConfigEditor() {
   const testSmsTemplate = ref('100001')
   const recentSmsLogs = ref<SmsLogRecord[]>([])
   const recentEmailLogs = ref<EmailLogRecord[]>([])
+  const recentPayOrders = ref<PayOrderRecord[]>([])
+  const paySyncingOrderNo = ref('')
   const smsLogsExpanded = ref(false)
   const smsLogsLoading = ref(false)
   const smsLogsList = ref<SmsLogRecord[]>([])
@@ -736,9 +750,12 @@ export function useConfigEditor() {
     try {
       const res = await getPayOrderStatus(paymentResult.orderNo)
       payOrderStatus.value = res.data?.status || 'PENDING'
-      if (payOrderStatus.value === 'PAID') {
+      if (payOrderStatus.value !== 'PENDING') {
         stopPayPolling()
-        uni.showToast({ title: '支付成功', icon: 'success' })
+        void loadRecentPayOrders()
+        if (payOrderStatus.value === 'PAID') {
+          uni.showToast({ title: '支付成功', icon: 'success' })
+        }
       } else if (manual) {
         uni.showToast({ title: '尚未支付成功', icon: 'none' })
       }
@@ -771,6 +788,7 @@ export function useConfigEditor() {
       paymentResult.qrcode = res.data?.qrcode || ''
       paymentResult.payUrl = res.data?.payUrl || ''
       showPaymentModal.value = true
+      void loadRecentPayOrders()
     } finally {
       paymentTesting.value = false
     }
@@ -818,6 +836,40 @@ export function useConfigEditor() {
     }
   }
 
+  async function loadRecentPayOrders() {
+    try {
+      const res = await getRecentPayOrders(6)
+      recentPayOrders.value = res.data || []
+    } catch {
+      recentPayOrders.value = []
+    }
+  }
+
+  async function syncPayOrderAction(order: PayOrderRecord) {
+    if (!order?.orderNo) return
+    paySyncingOrderNo.value = order.orderNo
+    try {
+      const res = await syncPayOrder(order.orderNo)
+      await loadRecentPayOrders()
+      uni.showToast({ title: `当前状态：${res.data?.status || '未知'}`, icon: 'none' })
+    } finally {
+      paySyncingOrderNo.value = ''
+    }
+  }
+
+  async function refundPayOrderAction(order: PayOrderRecord) {
+    if (!order?.orderNo) return
+    const res = await refundPayOrder(order.orderNo, {
+      refundAmount: order.refundableAmount || order.amount || '0.01',
+      reason: '移动端发起测试订单原路退款',
+    })
+    await loadRecentPayOrders()
+    uni.showToast({
+      title: res.data?.status === 'SUCCESS' ? '原路退款成功' : '已提交退款处理中',
+      icon: res.data?.status === 'SUCCESS' ? 'success' : 'none',
+    })
+  }
+
   function closePaymentModal() {
     showPaymentModal.value = false
   }
@@ -858,6 +910,8 @@ export function useConfigEditor() {
     testSmsTemplate,
     recentSmsLogs,
     recentEmailLogs,
+    recentPayOrders,
+    paySyncingOrderNo,
     smsLogsExpanded,
     smsLogsLoading,
     smsLogsList,
@@ -901,6 +955,9 @@ export function useConfigEditor() {
     sendTestSms,
     sendTestEmailAction,
     sendTestPayment,
+    loadRecentPayOrders,
+    syncPayOrderAction,
+    refundPayOrderAction,
     pollPayOrderStatus,
     closePaymentModal,
   }

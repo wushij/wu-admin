@@ -1,6 +1,9 @@
 package com.admin.server.framework.storage;
+import lombok.RequiredArgsConstructor;
 
+import com.admin.server.framework.security.config.SecurityCryptoProperties;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
@@ -23,7 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Primary
 @Service
-public class RoutingFileStorageService implements FileStorageService {
+@RequiredArgsConstructor
+public class RoutingFileStorageService implements FileStorageService, StorageAdminFacade {
 
     @Value("${file.storage.type:local}")
     private String defaultType;
@@ -48,6 +52,9 @@ public class RoutingFileStorageService implements FileStorageService {
     /** 最近一次主动连通性测试结果；读取配置页时不再实时探测 */
     private volatile Boolean lastHealth;
     private final Map<String, FileStorageService> driverCache = new ConcurrentHashMap<>();
+
+    /** 国密落盘加密配置；关闭时驱动保持完全透传 */
+    private final SecurityCryptoProperties securityCryptoProperties;
 
     @PostConstruct
     public void init() {
@@ -162,12 +169,16 @@ public class RoutingFileStorageService implements FileStorageService {
     }
 
     /**
-     * 根据配置创建对应存储引擎驱动
+     * 根据配置创建对应存储引擎驱动。
+     *
+     * <p>开启文件落盘加密时，在原始驱动外包一层 {@link Sm4CipherFileStorageService}：
+     * 上传自动加密、读取自动解密、Range 按 CTR 计数器随机定位。装饰器返回的
+     * {@code getStorageType()} 仍是原始引擎类型，因此路由缓存与历史文件回退逻辑不受影响。</p>
      */
     public FileStorageService createDriver(StorageConfig config) {
         String type = config != null && StringUtils.hasText(config.getType())
                 ? config.getType().trim().toLowerCase() : "local";
-        return switch (type) {
+        FileStorageService raw = switch (type) {
             case "minio" -> new MinioFileStorageService(
                     config.getMinioEndpoint(),
                     config.getMinioAccessKey(),
@@ -192,6 +203,11 @@ public class RoutingFileStorageService implements FileStorageService {
             case "local" -> new LocalFileStorageService(config.getLocalPath(), config.getLocalDomain());
             default -> throw new IllegalArgumentException("不支持的存储引擎类型: " + type);
         };
+        if (securityCryptoProperties != null && securityCryptoProperties.isFileEncryptEnabled()) {
+            return new Sm4CipherFileStorageService(
+                    raw, securityCryptoProperties.resolveFileStorageKey16(), true);
+        }
+        return raw;
     }
 
     @Override

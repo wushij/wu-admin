@@ -1,0 +1,29 @@
+package com.admin.server.business.${moduleName}.interfaces.dto.${businessName};
+
+import lombok.Data;
+#if($hasBigDecimal)
+import java.math.BigDecimal;
+#end
+#if($hasLocalDateTime)
+import java.time.LocalDateTime;
+#end
+#if($hasLocalDate)
+import java.time.LocalDate;
+#end
+
+/**
+ * ${functionName} 写入参数。
+ */
+@Data
+public class ${className}SaveReqVO {
+
+    /** 主键（更新时必填） */
+    private ${pkColumn.javaType} id;
+#foreach($column in $columns)
+#if(!$baseFields.contains($column.javaField) && $column.javaField != "id")
+    /** $column.columnComment */
+    private $column.javaType $column.javaField;
+
+#end
+#end
+}

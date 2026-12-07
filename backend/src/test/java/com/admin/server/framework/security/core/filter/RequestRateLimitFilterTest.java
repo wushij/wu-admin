@@ -12,7 +12,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -33,13 +32,12 @@ class RequestRateLimitFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new RequestRateLimitFilter();
         stringRedisTemplate = mock(StringRedisTemplate.class);
         systemConfigHelper = mock(DynamicConfigProvider.class);
-
-        ReflectionTestUtils.setField(filter, "stringRedisTemplate", stringRedisTemplate);
-        ReflectionTestUtils.setField(filter, "dynamicConfigProvider", systemConfigHelper);
-        ReflectionTestUtils.setField(filter, "errorResponseWriter",
+        // 生产类已改为构造器注入：StringRedisTemplate、DynamicConfigProvider、ApiErrorResponseWriter
+        filter = new RequestRateLimitFilter(
+                stringRedisTemplate,
+                systemConfigHelper,
                 new ApiErrorResponseWriter(new ObjectMapper()));
     }
 

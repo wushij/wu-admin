@@ -34,6 +34,7 @@
           <span>操作日志列表</span>
           <div class="header-actions">
             <ListExportButton module="oper-log" :query-params="queryParams" permission="system:operLog:query" />
+            <el-button :icon="Stamp" @click="anchorVisible = true">链锚</el-button>
             <el-button
               type="danger"
               plain
@@ -150,18 +151,21 @@
         </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
+
+    <LogAnchorDialog v-model="anchorVisible" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { Search, Refresh } from '@element-plus/icons-vue'
+import { Search, Refresh, Stamp } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import InlineAlert from '@/components/ui/InlineAlert.vue'
 import { MODULE_PAGE_ICON } from '@/constants/module-page-icons'
 import ListExportButton from '@/components/ListExportButton.vue'
+import LogAnchorDialog from './components/LogAnchorDialog.vue'
 import { openAlertDialog } from '@/composables/ui/useAlertDialog'
 import { pageOperLog, deleteOperLog, cleanOperLog, type OperLogVO, type OperLogPageQuery } from '@/api/system/oper-log'
 
@@ -173,6 +177,7 @@ const total = ref(0)
 const tableData = ref<OperLogVO[]>([])
 const detailVisible = ref(false)
 const detail = ref<Partial<OperLogVO>>({})
+const anchorVisible = ref(false)
 
 const queryParams = reactive<OperLogPageQuery>({
   pageNo: 1,

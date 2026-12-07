@@ -42,7 +42,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import ModuleIcon from '@/components/base/ModuleIcon/index.vue'
 import EmptyState from '@/components/base/EmptyState/index.vue'
 import { formatDateTime } from '@/utils/display/format'
-import { readInboxCache, inboxBizLabel } from '@/utils/nav/inbox-nav'
+import { readInboxCache, inboxBizLabel } from '@/composables/nav/inbox-nav'
 import type { NoticeVO } from '@/types/message'
 
 const detail = ref<NoticeVO | null>(null)

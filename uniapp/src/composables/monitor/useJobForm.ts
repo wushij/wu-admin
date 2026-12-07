@@ -1,6 +1,6 @@
 import { ref, reactive } from 'vue'
 import { createJob, updateJob } from '@/api/monitor/job'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import type { SysJob } from '@/types/system'
 
 export function useJobForm() {

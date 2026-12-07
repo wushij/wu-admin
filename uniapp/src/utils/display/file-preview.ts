@@ -6,7 +6,7 @@ import {
   type FileRecord,
 } from '@/api/system/file/index'
 import { getToken } from '@/core/auth'
-import { openLightbox } from '@/utils/app-lightbox'
+import { openLightbox } from '@/composables/ui/lightbox'
 import { isArchive, isAudio, isImage, isPdf, isText, isVideo } from '@/utils/display/file-type'
 
 function isH5() {

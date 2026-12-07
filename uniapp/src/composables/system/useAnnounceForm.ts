@@ -2,7 +2,7 @@ import { ref, reactive } from 'vue'
 import { createAnnounce, getAnnounceAdminDetail, updateAnnounce } from '@/api/message'
 import { getUserList } from '@/api/system/user'
 import { getDeptTree } from '@/api/system/dept'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import { buildDeptLabels, buildDeptNodeMaps } from '@/utils/tree/dept-tree'
 import type { AnnounceSaveDTO } from '@/types/message'
 

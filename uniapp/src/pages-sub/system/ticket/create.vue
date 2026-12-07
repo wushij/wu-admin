@@ -89,7 +89,7 @@ import PageFooter from '@/components/base/PageFooter/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import { useTicketCreateForm } from '@/composables/system/useTicketCreateForm'
 import { useEditPageGuard } from '@/composables/base/useEditPageGuard'
-import { showActionSheet } from '@/utils/app-dialog'
+import { showActionSheet } from '@/composables/ui/dialog'
 import type { AssigneeOptionVO } from '@/types/system'
 
 const {

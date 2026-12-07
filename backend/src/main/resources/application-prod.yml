@@ -21,6 +21,9 @@ app:
       search-index-key: ${WU_SECURITY_SEARCH_INDEX_KEY:}
       # 字段加密开关：迁移脚本回填完成后再置为 true
       db-encrypt-enabled: ${WU_SECURITY_DB_ENCRYPT_ENABLED:false}
+      # 文件落盘加密：生产通过环境变量注入，缺失时开关保持 false 以允许灰度
+      file-storage-key: ${WU_SECURITY_FILE_STORAGE_KEY:}
+      file-encrypt-enabled: ${WU_SECURITY_FILE_ENCRYPT_ENABLED:false}
       sm2:
         key-version: ${WU_SECURITY_SM2_KEY_VERSION:1}
         private-key: ${WU_SECURITY_SM2_PRIVATE_KEY:}

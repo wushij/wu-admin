@@ -62,9 +62,8 @@ class Sm2EnvelopeServiceTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         when(valueOps.setIfAbsent(anyString(), anyString(), anyLong(), any())).thenReturn(true);
 
-        envelopeService = new Sm2EnvelopeService();
-        ReflectionTestUtils.setField(envelopeService, "securityCryptoProperties", properties);
-        ReflectionTestUtils.setField(envelopeService, "stringRedisTemplate", redisTemplate);
+        // 生产类已改为构造器注入：SecurityCryptoProperties、StringRedisTemplate
+        envelopeService = new Sm2EnvelopeService(properties, redisTemplate);
     }
 
     /** 构造一个合法信封（模拟客户端行为） */

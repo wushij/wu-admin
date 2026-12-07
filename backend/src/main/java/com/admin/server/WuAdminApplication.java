@@ -13,7 +13,10 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 @SpringBootApplication
-@MapperScan("com.admin.server.modules.**.dal.mysql")
+@MapperScan({
+        "com.admin.server.business.**.infrastructure.persistence.mapper",
+        "com.admin.server.platform.**.infrastructure.persistence.mapper"
+})
 @EnableAsync
 @EnableScheduling
 public class WuAdminApplication {

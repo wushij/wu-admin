@@ -27,6 +27,7 @@
             :draft="draft.file"
             :can-edit="canEdit"
             :platform-max-file-mb="platformMaxFileMb"
+            :secret-configured="secretConfigured"
             @storage-loaded="syncFileSnapshot"
           />
         </el-tab-pane>
@@ -40,18 +41,31 @@
           <RegisterConfigTab :draft="draft.register" :can-edit="canEdit" :role-options="roleOptions" :user-options="userOptions" />
         </el-tab-pane>
         <el-tab-pane label="第三方配置" name="thirdParty">
-          <ThirdPartyConfigTab v-model:draft="draft.thirdParty" :can-edit="canEdit" />
+          <ThirdPartyConfigTab v-model:draft="draft.thirdParty" :can-edit="canEdit" :secret-configured="secretConfigured" />
         </el-tab-pane>
         <el-tab-pane label="支付配置" name="payment">
           <PaymentConfigTab
-            :draft="draft.payment" :can-edit="canEdit" :payment-testing="paymentTesting"
+            v-model:draft="draft.payment" :can-edit="canEdit" :payment-testing="paymentTesting"
+            :secret-configured="secretConfigured"
             :default-wechat-notify-url="defaultWechatNotifyUrl" :default-alipay-notify-url="defaultAlipayNotifyUrl"
+            :recent-pay-orders="recentPayOrders"
+            :recent-loading="recentPayLoading"
+            :syncing-order-no="syncingOrderNo"
+            :order-status-text="orderStatusText"
+            :order-status-tag-type="orderStatusTagType"
+            :format-money="formatMoney"
             @test-payment="handleTestPayment"
+            @refresh-recent="loadRecentPayOrders"
+            @show-all-pay-orders="handleShowAllPayOrders"
+            @sync-order="handleSyncOrder"
+            @refund-order="openRefundModal"
+            @view-detail="openOrderDetail"
           />
         </el-tab-pane>
         <el-tab-pane label="短信配置" name="sms">
           <SmsConfigTab
             :draft="draft.sms" :can-edit="canEdit"
+            :secret-configured="secretConfigured"
             :sms-testing="smsTesting"
             v-model:test-sms-phone="testSmsPhone"
             v-model:test-sms-template="testSmsTemplate"
@@ -63,6 +77,7 @@
         <el-tab-pane label="邮件配置" name="email">
           <EmailConfigTab
             :draft="draft.email" :saved-email="savedSnapshot.email" :can-edit="canEdit"
+            :secret-configured="secretConfigured"
             :email-testing="emailTesting"
             :recent-email-logs="recentEmailLogs"
             :email-status-text="emailStatusText"
@@ -93,7 +108,12 @@
           <p>支付方式：{{ paymentResult.type === 'wechat' ? '微信支付' : '支付宝' }}</p>
           <p>订单号：{{ paymentResult.orderNo }}</p>
           <p>金额：<span class="amount motion-tabular">¥ 0.01</span></p>
-          <p>支付状态：<el-tag :type="payOrderStatus === 'PAID' ? 'success' : 'warning'" size="small">{{ payOrderStatus === 'PAID' ? '已支付' : '待支付' }}</el-tag></p>
+          <p>
+            支付状态：
+            <el-tag :type="orderStatusTagType(payOrderStatus)" size="small" round>
+              {{ orderStatusText(payOrderStatus) }}
+            </el-tag>
+          </p>
         </div>
         <div v-if="paymentResult.qrcode" class="qrcode-container">
           <img :src="paymentResult.qrcode" alt="支付二维码" class="qrcode-img" />
@@ -101,9 +121,73 @@
         </div>
         <div class="payment-actions">
           <el-button :loading="payStatusRefreshing" @click="pollPayOrderStatus(true)">刷新支付状态</el-button>
+          <el-button
+            v-if="canEdit && currentPayOrder?.refundable"
+            type="danger"
+            plain
+            @click="openRefundFromTestModal"
+          >
+            发起退款
+          </el-button>
         </div>
       </div>
     </el-dialog>
+
+    <!-- 支付与退款记录弹窗 -->
+    <PaymentRecordsDialog
+      v-model:visible="showPayRecordsModal"
+      v-model:pagination="payRecordsPagination"
+      v-model:search="payRecordsSearch"
+      :can-edit="canEdit"
+      :loading="payRecordsLoading"
+      :data="payRecordsData"
+      :syncing-order-no="syncingOrderNo"
+      :pay-channel-text="payChannelText"
+      :order-status-text="orderStatusText"
+      :order-status-tag-type="orderStatusTagType"
+      :format-money="formatMoney"
+      @opened="loadPayOrderPage"
+      @search="handleSearchPayOrders"
+      @reset="handleResetPayOrdersSearch"
+      @refresh="loadPayOrderPage"
+      @page-change="loadPayOrderPage"
+      @size-change="handlePayOrdersSizeChange"
+      @sync="handleSyncOrder"
+      @refund="openRefundModal"
+      @detail="openOrderDetail"
+    />
+
+    <!-- 原路退款弹窗 -->
+    <PaymentRefundDialog
+      v-model:visible="showRefundDialog"
+      v-model:form="refundForm"
+      :order="refundTargetOrder"
+      :submitting="refundSubmitting"
+      :pay-channel-text="payChannelText"
+      :format-money="formatMoney"
+      @confirm="submitRefund"
+    />
+
+    <!-- 订单与退款明细弹窗 -->
+    <PaymentDetailDialog
+      v-model:visible="showDetailDialog"
+      :can-edit="canEdit"
+      :loading="detailLoading"
+      :order="detailOrder"
+      :refunds="detailRefunds"
+      :syncing-order-no="syncingOrderNo"
+      :refund-action-loading-no="refundActionLoadingNo"
+      :pay-channel-text="payChannelText"
+      :order-status-text="orderStatusText"
+      :order-status-tag-type="orderStatusTagType"
+      :refund-status-text="refundStatusText"
+      :refund-status-tag-type="refundStatusTagType"
+      :format-money="formatMoney"
+      @sync-order="handleSyncOrder"
+      @refund="openRefundModal"
+      @sync-refund="handleSyncRefund"
+      @retry-refund="handleRetryRefund"
+    />
 
     <!-- 短信记录弹窗 -->
     <el-dialog v-model="showSmsLogsModal" title="短信发送记录" width="920px" :lock-scroll="false" @opened="loadSmsLogs">
@@ -134,7 +218,7 @@
         <el-table-column prop="createTime" label="发送时间" width="156" />
         <el-table-column label="操作" width="76" fixed="right">
           <template #default="{ row }">
-            <el-button link type="danger" size="small" @click="handleDeleteSmsLog(row.id)">删除</el-button>
+            <el-button type="danger" plain size="small" @click="handleDeleteSmsLog(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -177,7 +261,7 @@
         <el-table-column prop="createTime" label="发送时间" width="156" />
         <el-table-column label="操作" width="76" fixed="right">
           <template #default="{ row }">
-            <el-button link type="danger" size="small" @click="handleDeleteEmailLog(row.id)">删除</el-button>
+            <el-button type="danger" plain size="small" @click="handleDeleteEmailLog(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -207,18 +291,22 @@ import LoginConfigTab from './components/LoginConfigTab.vue'
 import RegisterConfigTab from './components/RegisterConfigTab.vue'
 import ThirdPartyConfigTab from './components/ThirdPartyConfigTab.vue'
 import PaymentConfigTab from './components/PaymentConfigTab.vue'
+import PaymentRecordsDialog from './components/PaymentRecordsDialog.vue'
+import PaymentRefundDialog from './components/PaymentRefundDialog.vue'
+import PaymentDetailDialog from './components/PaymentDetailDialog.vue'
 import SmsConfigTab from './components/SmsConfigTab.vue'
 import EmailConfigTab from './components/EmailConfigTab.vue'
 import SecurityConfigTab from './components/SecurityConfigTab.vue'
 import AiConfigTab from './components/AiConfigTab.vue'
 import { useConfigDraft } from './composables/useConfigDraft'
 import { usePaymentTest } from './composables/usePaymentTest'
+import { usePaymentRecords } from './composables/usePaymentRecords'
 import { useSmsTest } from './composables/useSmsTest'
 import { useEmailTest } from './composables/useEmailTest'
 
 const {
   canEdit, activeTab, loading, saving, roleOptions, userOptions, platformMaxFileMb,
-  draft, savedSnapshot, isDirty, forbidConcurrentLogin,
+  draft, savedSnapshot, isDirty, forbidConcurrentLogin, secretConfigured,
   syncFileSnapshot, loadAll, handleReset, handleSave,
 } = useConfigDraft()
 
@@ -226,11 +314,53 @@ const defaultWechatNotifyUrl = computed(() => `${window.location.origin}/api/pay
 const defaultAlipayNotifyUrl = computed(() => `${window.location.origin}/api/pay/notify/alipay`)
 
 const {
-  paymentTesting, showPaymentModal, payOrderStatus, payStatusRefreshing,
-  paymentResult, pollPayOrderStatus, handleTestPayment,
-} = usePaymentTest(() => isDirty.value)
+  recentPayOrders,
+  recentLoading: recentPayLoading,
+  syncingOrderNo,
+  showPayRecordsModal,
+  payRecordsLoading,
+  payRecordsData,
+  payRecordsPagination,
+  payRecordsSearch,
+  showRefundDialog,
+  refundTargetOrder,
+  refundSubmitting,
+  refundForm,
+  showDetailDialog,
+  detailOrder,
+  detailRefunds,
+  detailLoading,
+  refundActionLoadingNo,
+  payChannelText,
+  orderStatusText,
+  orderStatusTagType,
+  refundStatusText,
+  refundStatusTagType,
+  formatMoney,
+  loadRecentPayOrders,
+  handleShowAllPayOrders,
+  loadPayOrderPage,
+  handleSearchPayOrders,
+  handleResetPayOrdersSearch,
+  handlePayOrdersSizeChange,
+  handleSyncOrder,
+  openRefundModal,
+  submitRefund,
+  openOrderDetail,
+  handleSyncRefund,
+  handleRetryRefund,
+} = usePaymentRecords()
 
-function stopPayPolling() {}
+const {
+  paymentTesting, showPaymentModal, payOrderStatus, payStatusRefreshing,
+  currentPayOrder, paymentResult, stopPayPolling, pollPayOrderStatus, handleTestPayment,
+} = usePaymentTest(() => isDirty.value, loadRecentPayOrders)
+
+function openRefundFromTestModal() {
+  if (!currentPayOrder.value) return
+  showPaymentModal.value = false
+  openRefundModal(currentPayOrder.value)
+}
 
 const {
   smsTesting, testSmsPhone, testSmsTemplate, recentSmsLogs,
@@ -250,7 +380,9 @@ const {
 } = useEmailTest(() => isDirty.value)
 
 watch(activeTab, (tab) => {
-  if (tab === 'sms') {
+  if (tab === 'payment') {
+    loadRecentPayOrders()
+  } else if (tab === 'sms') {
     loadRecentSmsLogs()
     syncTemplateFromConfig(draft.sms.templateVerifyCode)
   } else if (tab === 'email') {
@@ -260,6 +392,7 @@ watch(activeTab, (tab) => {
 
 onMounted(() => {
   loadAll()
+  if (activeTab.value === 'payment') loadRecentPayOrders()
   if (activeTab.value === 'sms') loadRecentSmsLogs()
   if (activeTab.value === 'email') loadRecentEmailLogs()
 })
@@ -338,6 +471,7 @@ onMounted(() => {
   margin-top: var(--space-5);
   display: flex;
   justify-content: center;
+  gap: var(--space-2);
 }
 
 .sms-logs-toolbar {

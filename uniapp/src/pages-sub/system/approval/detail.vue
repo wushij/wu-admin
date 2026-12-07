@@ -115,8 +115,8 @@ import { useMessageStore } from '@/store/message'
 import { preloadDicts } from '@/composables/base/useDict'
 import { DICT_TYPE } from '@/constants/dict'
 import { formatDateTime } from '@/utils/display/format'
-import { showConfirm } from '@/utils/app-dialog'
-import { navigateToFallback } from '@/utils/nav/navigate-back'
+import { showConfirm } from '@/composables/ui/dialog'
+import { navigateToFallback } from '@/composables/nav/navigate-back'
 import {
   approvalActionLabel,
   parseRegisterApprovalContent,

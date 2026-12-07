@@ -2,7 +2,7 @@ import { ref, reactive, computed, watch } from 'vue'
 import { getProfile, sendProfileEmailBindCode, bindProfileEmail } from '@/api/system/profile'
 import { logger } from '@/core/logger'
 import { useUserStore } from '@/store/user'
-import { safeNavigateBack } from '@/utils/nav/navigate-back'
+import { safeNavigateBack } from '@/composables/nav/navigate-back'
 
 const PROFILE_URL = '/pages-sub/mine/profile'
 

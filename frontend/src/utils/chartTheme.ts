@@ -1,4 +1,3 @@
-import { onMounted, onUnmounted } from 'vue'
 import type * as EchartsNamespace from 'echarts'
 
 export interface ChartPalette {
@@ -175,26 +174,4 @@ function withHexAlpha(hexColor: string, alpha: number): string {
   const g = parseInt(clean.slice(2, 4), 16)
   const b = parseInt(clean.slice(4, 6), 16)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
-}
-
-/**
- * 监听全局明暗模式与主题皮肤切换，自动触发图表重绘并在组件卸载时注销
- */
-export function useChartThemeObserver(onThemeChange: () => void | Promise<void>) {
-  let observer: MutationObserver | null = null
-
-  onMounted(() => {
-    observer = new MutationObserver(() => {
-      void onThemeChange()
-    })
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class', 'style'],
-    })
-  })
-
-  onUnmounted(() => {
-    observer?.disconnect()
-    observer = null
-  })
 }

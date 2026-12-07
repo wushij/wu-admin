@@ -1,7 +1,7 @@
 import type { App } from 'vue'
 import { isWhiteRoute } from '@/config/route'
 import { hasToken } from '@/core/auth'
-import { closeTopAppDialog } from '@/utils/nav/dialog-back-guard'
+import { closeTopAppDialog } from '@/composables/nav/dialog-back-guard'
 import { isLeaveConfirmActive } from '@/composables/base/useUnsavedLeaveGuard'
 import {
   installH5ShallowStackTrapIfNeeded,
@@ -9,9 +9,9 @@ import {
   rememberShallowBackTarget,
   handleGlobalBackPress,
   getCurrentPageUrl,
-} from '@/utils/nav/navigate-back'
+} from '@/composables/nav/navigate-back'
 import { scheduleSyncH5BackButton } from '@/store/h5-back-button'
-import { ensureNavParent } from '@/utils/nav/nav-history'
+import { ensureNavParent } from '@/composables/nav/nav-history'
 
 const TAB_PAGE_ROUTES = new Set([
   'pages/index/index',

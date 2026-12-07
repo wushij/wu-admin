@@ -1,8 +1,12 @@
 package com.admin.server.framework.security.core.filter;
 
 import com.admin.server.framework.security.core.util.Sm4GcmUtil;
+import com.admin.server.framework.security.config.SecurityCryptoProperties;
+import com.admin.server.framework.security.core.Sm2EnvelopeService;
+import com.admin.server.framework.web.core.ApiErrorResponseWriter;
 import com.admin.server.framework.config.DynamicConfigProvider;
 import com.admin.server.framework.security.core.RiskScoringApi;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import org.bouncycastle.util.encoders.Base64;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -38,13 +41,19 @@ public class ApiSecurityFilterTest {
 
     @BeforeEach
     public void setUp() {
-        filter = new ApiSecurityFilter();
         configHelper = mock(DynamicConfigProvider.class);
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         antiBotRiskService = mock(RiskScoringApi.class);
-        ReflectionTestUtils.setField(filter, "dynamicConfigProvider", configHelper);
-        ReflectionTestUtils.setField(filter, "stringRedisTemplate", redisTemplate);
-        ReflectionTestUtils.setField(filter, "antiBotRiskService", antiBotRiskService);
+        // 生产类已改为构造器注入，按字段声明顺序传入：
+        // DynamicConfigProvider、StringRedisTemplate、RiskScoringApi、
+        // ApiErrorResponseWriter、Sm2EnvelopeService、SecurityCryptoProperties
+        filter = new ApiSecurityFilter(
+                configHelper,
+                redisTemplate,
+                antiBotRiskService,
+                new ApiErrorResponseWriter(new ObjectMapper()),
+                mock(Sm2EnvelopeService.class),
+                mock(SecurityCryptoProperties.class));
 
         when(configHelper.isTimestampEnabled()).thenReturn(false);
         when(configHelper.isNonceEnabled()).thenReturn(false);

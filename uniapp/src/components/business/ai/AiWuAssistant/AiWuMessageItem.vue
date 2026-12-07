@@ -119,7 +119,7 @@ import AiWuThinking from './AiWuThinking.vue'
 import AiWuCitationTray from './AiWuCitationTray.vue'
 import AiWuFileCard from './AiWuFileCard.vue'
 import { renderMarkdown } from '@/utils/display/chat-markdown'
-import { openLightbox } from '@/utils/app-lightbox'
+import { openLightbox } from '@/composables/ui/lightbox'
 import type { AiWuMessage } from '@/store/aiWu'
 
 const props = withDefaults(

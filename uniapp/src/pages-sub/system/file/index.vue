@@ -204,7 +204,7 @@ import {
   showConfirm,
   showActionSheet,
   type ActionSheetItem,
-} from '@/utils/app-dialog'
+} from '@/composables/ui/dialog'
 
 const { allowed, hasPerm } = useModulePermission('sys:file:list')
 const canUpload = computed(() => hasPerm('sys:file:upload'))

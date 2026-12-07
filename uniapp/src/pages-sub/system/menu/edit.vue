@@ -125,7 +125,7 @@ import PageFooter from '@/components/base/PageFooter/index.vue'
 import AppDialogHost from '@/components/base/AppDialogHost/index.vue'
 import { useMenuForm } from '@/composables/system/useMenuForm'
 import { useEditPageGuard } from '@/composables/base/useEditPageGuard'
-import { showActionSheet } from '@/utils/app-dialog'
+import { showActionSheet } from '@/composables/ui/dialog'
 
 const menuId = ref(0)
 const {

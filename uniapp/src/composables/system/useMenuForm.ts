@@ -1,6 +1,6 @@
 import { ref, reactive } from 'vue'
 import { createMenu, getMenu, getMenuList, updateMenu } from '@/api/system/menu'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import type { MenuSaveDTO, MenuVO } from '@/types/system'
 
 function flattenParentOptions(nodes: MenuVO[], prefix = ''): { id: number; label: string }[] {

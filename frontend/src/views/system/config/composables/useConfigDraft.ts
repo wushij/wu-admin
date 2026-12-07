@@ -4,6 +4,7 @@ import { getConfigGroup, updateConfigGroup, getStorageConfig } from '@/api/syste
 import { getRoleList } from '@/api/system/role'
 import { getUserList } from '@/api/system/user'
 import { getErrorMessage, isErrorToastShown } from '@/utils/axiosError'
+import { scrubMaskedSecrets } from '@/utils/secret'
 import { useUserStore } from '@/store/user'
 import { useSiteStore } from '@/store/site'
 import type { ConfigGroupCode, ConfigGroupMap } from '@/types/config'
@@ -86,7 +87,7 @@ const DEFAULTS = {
   payment: {
     wechatPay: {
       enabled: false, mchId: '', appId: '', apiV3Key: '',
-      privateKey: '', certSerialNo: '', notifyUrl: '',
+      privateKey: '', certSerialNo: '', publicKeyId: '', publicKey: '', notifyUrl: '',
     },
     alipay: {
       enabled: false, appId: '', privateKey: '', publicKey: '',
@@ -240,6 +241,11 @@ function applyGroupFromServer<K extends ConfigGroupCode>(
         : [],
     }
   }
+  if (code === 'payment') {
+    const pay = merged as ConfigGroupMap['payment']
+    pay.wechatPay = { ...DEFAULTS.payment.wechatPay, ...(pay.wechatPay || {}) }
+    pay.alipay = { ...DEFAULTS.payment.alipay, ...(pay.alipay || {}) }
+  }
   if (code === 'sms') {
     const sms = merged as ConfigGroupMap['sms']
     if ((sms.provider as string) === 'aliyun') sms.provider = 'aliyunAuth'
@@ -274,6 +280,12 @@ export function useConfigDraft() {
   const savedSnapshot = reactive(cloneConfig(DEFAULTS) as ConfigState)
   const draft = reactive(cloneConfig(DEFAULTS) as ConfigState)
 
+  /**
+   * 已配置的敏感字段路径（如 payment.wechatPay.apiV3Key）。
+   * 后端只返回掩码，前端清空输入框并提示「已配置有效 xxx（留空保持不变）」。
+   */
+  const secretConfigured = reactive<Record<string, boolean>>({})
+
   const isDirty = ref(false)
 
   const forbidConcurrentLogin = computed({
@@ -296,7 +308,14 @@ export function useConfigDraft() {
     try {
       const res = await getConfigGroup(code, { silent403: true })
       const serverJson = res.data?.configValue ? parseJson(res.data.configValue) : {}
-      applyGroupFromServer(savedSnapshot, draft, code, serverJson as Partial<ConfigGroupMap[typeof code]>)
+      // 掩码值不进入输入框：清空并记录「已配置」，占位提示由各表单读取 secretConfigured
+      for (const key of Object.keys(secretConfigured)) {
+        if (key === code || key.startsWith(`${code}.`) || key.startsWith(`${code}[`)) {
+          delete secretConfigured[key]
+        }
+      }
+      const cleanJson = scrubMaskedSecrets(serverJson, code, secretConfigured)
+      applyGroupFromServer(savedSnapshot, draft, code, cleanJson as Partial<ConfigGroupMap[typeof code]>)
       if (code === 'file') {
         try {
           const storageRes = await getStorageConfig({ silent403: true })
@@ -319,8 +338,9 @@ export function useConfigDraft() {
               ossAccessKeyId: data.ossAccessKeyId,
               ossDomain: data.ossDomain,
             }
-            Object.assign(savedSnapshot.file, storageOverrides)
-            Object.assign(draft.file, storageOverrides)
+            const cleanOverrides = scrubMaskedSecrets(storageOverrides, code, secretConfigured) as typeof storageOverrides
+            Object.assign(savedSnapshot.file, cleanOverrides)
+            Object.assign(draft.file, cleanOverrides)
           }
         } catch {
           /* 忽略存储配置单项错误 */
@@ -438,7 +458,7 @@ export function useConfigDraft() {
 
   return {
     canEdit, activeTab, loading, saving, roleOptions, userOptions, platformMaxFileMb,
-    draft, savedSnapshot, isDirty, forbidConcurrentLogin,
+    draft, savedSnapshot, isDirty, forbidConcurrentLogin, secretConfigured,
     checkDirty, syncFileSnapshot, loadAll, handleReset, handleSave,
   }
 }

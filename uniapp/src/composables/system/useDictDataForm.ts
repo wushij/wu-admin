@@ -1,7 +1,7 @@
 import { ref, reactive } from 'vue'
 import { createDictData, updateDictData } from '@/api/system/dict'
 import { reloadDictTypes } from '@/composables/base/useDict'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 import type { DictDataItem } from '@/types/api'
 
 export const LIST_CLASS_OPTIONS = [

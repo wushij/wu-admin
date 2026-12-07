@@ -2,6 +2,7 @@ import { get, put, post } from '@/core/http'
 import type { ConfigGroup } from '@/types/system'
 import type {
   PayOrderRecord,
+  PayRefundRecord,
   SmsLogRecord,
   EmailLogRecord,
   StorageConfigDTO,
@@ -58,6 +59,26 @@ export function testPayment(type: 'wechat' | 'alipay') {
 
 export function getPayOrderStatus(orderNo: string) {
   return get<PayOrderRecord>(`/pay/order/${orderNo}`)
+}
+
+export function getRecentPayOrders(limit = 6) {
+  return get<PayOrderRecord[]>('/pay/order/recent', { limit })
+}
+
+export function syncPayOrder(orderNo: string) {
+  return post<PayOrderRecord>(`/pay/order/${encodeURIComponent(orderNo)}/sync`)
+}
+
+export function refundPayOrder(orderNo: string, data: { refundAmount?: string; reason?: string }) {
+  return post<PayRefundRecord>(`/pay/order/${encodeURIComponent(orderNo)}/refund`, data)
+}
+
+export function getOrderRefunds(orderNo: string) {
+  return get<PayRefundRecord[]>(`/pay/order/${encodeURIComponent(orderNo)}/refunds`)
+}
+
+export function retryPayRefund(refundNo: string) {
+  return post<PayRefundRecord>(`/pay/refund/${encodeURIComponent(refundNo)}/retry`, {})
 }
 
 export function getRecentSmsLogs(limit = 5) {

@@ -1,4 +1,4 @@
-import { get, del } from '@/utils/request'
+import { get, del, post } from '@/utils/request'
 import type { PageQuery, PageResult } from '@/types/api'
 
 export interface OperLogVO {
@@ -34,4 +34,39 @@ export function deleteOperLog(id: number) {
 
 export function cleanOperLog() {
   return del('/system/oper-log/clean')
+}
+
+/** 操作日志 SM2 链锚 */
+export interface OperLogAnchorVO {
+  id: number
+  anchorNo: string
+  startLogId: number
+  endLogId: number
+  startHash?: string
+  endHash?: string
+  logCount: number
+  sm2Signature?: string
+  sm2KeyVersion: number
+  anchorType: number
+  createTime?: string
+}
+
+/** 链锚校验结果 */
+export interface AnchorVerifyResult {
+  signatureValid: boolean
+  chainValid: boolean
+  passed: boolean
+  message: string
+}
+
+export function pageOperLogAnchor(params: PageQuery) {
+  return get<PageResult<OperLogAnchorVO>>('/system/oper-log/anchors/page', params)
+}
+
+export function sealOperLogAnchor() {
+  return post<OperLogAnchorVO | null>('/system/oper-log/anchors/seal')
+}
+
+export function verifyOperLogAnchor(id: number) {
+  return get<AnchorVerifyResult>(`/system/oper-log/anchors/${id}/verify`)
 }

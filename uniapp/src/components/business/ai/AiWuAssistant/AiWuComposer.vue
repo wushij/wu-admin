@@ -280,7 +280,7 @@ import { computed, ref, watch } from 'vue'
 import IconFont from '@/components/base/IconFont/index.vue'
 import AiWuAttachmentTray from './AiWuAttachmentTray.vue'
 import { useAiWuAttachments } from '@/composables/aiWu/useAiWuAttachments'
-import { openLightbox } from '@/utils/app-lightbox'
+import { openLightbox } from '@/composables/ui/lightbox'
 import type { AiWuAttachment } from '@/store/aiWu'
 
 const props = withDefaults(

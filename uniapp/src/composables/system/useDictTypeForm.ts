@@ -1,7 +1,7 @@
 import { ref, reactive } from 'vue'
 import { createDictType, getDictType, updateDictType } from '@/api/system/dict'
 import { reloadDictTypes } from '@/composables/base/useDict'
-import { leaveFormPageAfterSave } from '@/utils/nav/navigate-back'
+import { leaveFormPageAfterSave } from '@/composables/nav/navigate-back'
 
 export function useDictTypeForm() {
   const loading = ref(false)

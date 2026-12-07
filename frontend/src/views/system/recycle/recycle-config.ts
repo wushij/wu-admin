@@ -38,25 +38,10 @@ import { getRecycleJobPage, restoreJob, deleteJobPermanent, getRecycleJobLogPage
 import { getRecycleFilePage, restoreFile, deleteFilePermanent } from '@/api/system/file'
 import { getRecycleGenPage, restoreGenTable, deleteGenTablePermanent } from '@/api/tool/gen'
 import type { ApiResult, PageResult } from '@/types/api'
-import type { RecycleSummary } from '@/api/system/recycle'
+import type { RecycleTypeKey } from '@/api/system/recycle'
 
-export type RecycleTypeKey = keyof Pick<
-  RecycleSummary,
-  | 'user'
-  | 'role'
-  | 'menu'
-  | 'dept'
-  | 'post'
-  | 'ticket'
-  | 'approval'
-  | 'dict'
-  | 'dictData'
-  | 'announce'
-  | 'job'
-  | 'jobLog'
-  | 'file'
-  | 'gen'
->
+// 类型定义已上提到 API 层，此处保留转出以兼容页面内既有引用
+export type { RecycleTypeKey }
 
 export interface RecycleColumn {
   prop: string

@@ -42,3 +42,6 @@ backend/data/
 
 # 本地设计/方案文档（不上传 GitHub）
 docs/
+
+# 本地 dev 服务日志（后端/前端/移动端启动输出）
+.dev-logs/

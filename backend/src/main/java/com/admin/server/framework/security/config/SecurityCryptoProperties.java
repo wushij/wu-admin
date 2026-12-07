@@ -58,6 +58,22 @@ public class SecurityCryptoProperties {
     /** 盲索引历史旧密钥列表，用于密钥轮换过渡期双密钥同时匹配 */
     private List<String> searchIndexPreviousKeys;
 
+    /**
+     * 文件落盘加密密钥（生产必填：WU_SECURITY_FILE_STORAGE_KEY）。
+     * <p>用于上传文件在对象存储/本地磁盘上的 SM4-CTR 流式加密。
+     * 一密钥一用途，严禁复用 {@link #dbStorageKey}，避免同一密钥同时暴露在
+     * 数据库字段与对象存储两个攻击面上。</p>
+     */
+    private String fileStorageKey;
+
+    /**
+     * 是否启用文件落盘加密。
+     * <p>默认关闭以保证升级过程可回滚：关闭时装饰器完全透传，读写行为与升级前一致。
+     * 开启后新上传文件带 32 字节头部以 SM4-CTR 密文落盘；存量明文文件由魔数嗅探
+     * 透明兼容，无需数据迁移。</p>
+     */
+    private boolean fileEncryptEnabled = false;
+
     /** SM2 托管密钥对配置 */
     private Sm2Properties sm2 = new Sm2Properties();
 
@@ -90,6 +106,13 @@ public class SecurityCryptoProperties {
             requireKey(dbStorageKey, "app.security.crypto.db-storage-key", "WU_SECURITY_DB_STORAGE_KEY", prod);
         }
         requireKey(searchIndexKey, "app.security.crypto.search-index-key", "WU_SECURITY_SEARCH_INDEX_KEY", prod);
+        if (fileEncryptEnabled) {
+            requireKey(fileStorageKey, "app.security.crypto.file-storage-key", "WU_SECURITY_FILE_STORAGE_KEY", prod);
+            // 长度校验必须做：SM4 只接受 16 字节，弱密钥或空密钥会让上传在运行期才失败
+            if (fileStorageKey != null && !fileStorageKey.isBlank()) {
+                requireKey16(fileStorageKey, "文件落盘加密密钥长度不足 16 字节");
+            }
+        }
 
         String priv = sm2.getPrivateKey();
         requireKey(priv, "app.security.crypto.sm2.private-key", "WU_SECURITY_SM2_PRIVATE_KEY", prod);
@@ -210,6 +233,19 @@ public class SecurityCryptoProperties {
                 .filter(k -> k != null && !k.isBlank())
                 .map(String::trim)
                 .toList();
+    }
+
+    /**
+     * 获取严格 16 字节的文件落盘加密密钥字符串。
+     *
+     * <p>归一化规则与数据库字段密钥一致：恰好 16 字节直接使用；超过 16 字节取
+     * SM3 杂凑前 16 字节；不足 16 字节拒绝。文件装饰器在每次上传时调用，
+     * 密钥不可用时按 Fail-Closed 拒绝明文落盘。</p>
+     */
+    public String resolveFileStorageKey16() {
+        return requireKey16(fileStorageKey,
+                "缺少国密文件落盘加密密钥：请配置 app.security.crypto.file-storage-key，"
+                        + "生产通过环境变量 WU_SECURITY_FILE_STORAGE_KEY 注入");
     }
 
     /** 当前活跃 SM2 公钥（启动期已归一化为 130 位未压缩 hex） */

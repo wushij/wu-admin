@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core.service;
+import lombok.RequiredArgsConstructor;
 
 import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
@@ -20,13 +21,13 @@ import java.util.Set;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class TokenService {
 
     public static final String SESSION_USERNAME = "username";
     public static final String SESSION_NICKNAME = "nickname";
 
-    @Resource
-    private DynamicConfigProvider dynamicConfigProvider;
+    private final DynamicConfigProvider dynamicConfigProvider;
 
     @Data
     public static class LoginInfo {

@@ -19,7 +19,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -52,9 +51,8 @@ class GlobalExceptionHandlerTest {
 
     @BeforeEach
     void setUp() {
-        handler = new GlobalExceptionHandler();
-        ReflectionTestUtils.setField(Objects.requireNonNull(handler),
-                "dynamicConfigProvider", dynamicConfigProvider);
+        // 生产类已改为构造器注入：DynamicConfigProvider
+        handler = new GlobalExceptionHandler(dynamicConfigProvider);
         lenient().when(request.getMethod()).thenReturn("GET");
         lenient().when(request.getRequestURI()).thenReturn("/api/test");
         lenient().when(request.getRemoteAddr()).thenReturn("127.0.0.1");

@@ -9,7 +9,7 @@ import { logger } from '@/core/logger'
 import { useUserStore } from '@/store/user'
 import { sliderVerifyToRequest } from '@/utils/security/slider-captcha'
 import type { SliderVerifyPayload } from '@/utils/security/slider-captcha'
-import { safeNavigateBack } from '@/utils/nav/navigate-back'
+import { safeNavigateBack } from '@/composables/nav/navigate-back'
 
 const PROFILE_URL = '/pages-sub/mine/profile'
 

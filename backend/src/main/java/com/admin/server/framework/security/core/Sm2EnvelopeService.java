@@ -1,4 +1,5 @@
 package com.admin.server.framework.security.core;
+import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
@@ -41,6 +42,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class Sm2EnvelopeService {
 
     /** 数字信封请求头 */
@@ -62,11 +64,9 @@ public class Sm2EnvelopeService {
     private static final int MIN_SEED_BYTES = 16;
     private static final int MAX_SEED_BYTES = 64;
 
-    @Resource
-    private SecurityCryptoProperties securityCryptoProperties;
+    private final SecurityCryptoProperties securityCryptoProperties;
 
-    @Resource
-    private StringRedisTemplate stringRedisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
 
     /**
      * 对外下发的公钥快照。

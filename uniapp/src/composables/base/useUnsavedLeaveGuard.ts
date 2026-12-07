@@ -1,11 +1,11 @@
 import { onBackPress, onShow } from '@dcloudio/uni-app'
-import { closeTopAppDialog, isAppDialogOpen } from '@/utils/nav/dialog-back-guard'
+import { closeTopAppDialog, isAppDialogOpen } from '@/composables/nav/dialog-back-guard'
 import {
   registerPageShallowFallback,
   safeNavigateBack,
   shouldUseFallbackBack,
   isFormLeaveActive,
-} from '@/utils/nav/navigate-back'
+} from '@/composables/nav/navigate-back'
 
 let suppressLeaveUntil = 0
 

@@ -361,6 +361,8 @@ export function useFilePage() {
   async function handleBatchDelete() {
     const count = selectedIds.value.length
     if (!count) return
+    // 快照选中 ID：确认框打开期间列表刷新会清空 selectedIds，直接读响应式变量会传入空数组
+    const ids = [...selectedIds.value]
     await openAlertDialog({
       title: '批量删除文件',
       targetName: `已选中的 ${count} 个文件`,
@@ -368,8 +370,8 @@ export function useFilePage() {
       severity: 'danger',
       confirmText: `确认删除 (${count})`,
       onConfirm: async () => {
-        await deleteFileBatch(selectedIds.value)
-        selectedIds.value = []
+        await deleteFileBatch(ids)
+        selectedIds.value = selectedIds.value.filter(id => !ids.includes(id))
         ElMessage.success(`已将 ${count} 个文件移至回收站`)
         loadFiles()
         loadGroups()

@@ -84,8 +84,8 @@ import { usePermission } from '@/composables/base/usePermission'
 import { resolveRecycleDetailItem } from '@/utils/recycle-detail-cache'
 import { formatRecycleFieldValue, isRecycleTagField } from '@/utils/display/recycle-field'
 import { resolveRecycleRowThumb } from '@/utils/display/recycle-thumb'
-import { showConfirm } from '@/utils/app-dialog'
-import { navigateToFallback } from '@/utils/nav/navigate-back'
+import { showConfirm } from '@/composables/ui/dialog'
+import { navigateToFallback } from '@/composables/nav/navigate-back'
 
 const { hasPerm } = usePermission()
 

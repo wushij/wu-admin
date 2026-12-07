@@ -64,8 +64,8 @@ import { getDeptTree } from '@/api/system/dept'
 import { useModulePermission } from '@/composables/base/useModulePermission'
 import { buildDeptLabels, buildDeptNodeMaps } from '@/utils/tree/dept-tree'
 import { formatDateTime } from '@/utils/display/format'
-import { showConfirm } from '@/utils/app-dialog'
-import { navigateToFallback } from '@/utils/nav/navigate-back'
+import { showConfirm } from '@/composables/ui/dialog'
+import { navigateToFallback } from '@/composables/nav/navigate-back'
 import type { AnnounceVO } from '@/types/message'
 
 const loading = ref(true)

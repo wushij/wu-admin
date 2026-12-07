@@ -56,7 +56,7 @@ import { computed, nextTick, ref, watch, onMounted, onUnmounted, type Component 
 import { useRouter } from 'vue-router'
 import { Search, Moon, Sunny, Compass, DataAnalysis } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
-import { resolveMenuIcon } from '@/utils/menu-icon'
+import { resolveMenuIcon } from '@/components/ui/menu-icons'
 import { buildSidebarMenuTree } from '@/utils/menu-tree'
 import type { MenuNode } from '@/utils/menu-tree'
 

@@ -28,7 +28,7 @@ import {
   isImageFileMeta,
 } from '@/utils/display/chat-message'
 import { useMention } from '@/composables/chat/useMention'
-import { showActionSheet } from '@/utils/app-dialog'
+import { showActionSheet } from '@/composables/ui/dialog'
 import { onMessageWebSocket, type WsPushMessage } from '@/core/ws'
 import { buildUserAvatarMap, resolveChatAvatar } from '@/utils/display/chat-avatar'
 import { isUserCancelError } from '@/utils/display/file-preview'

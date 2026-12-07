@@ -16,6 +16,7 @@ class BusinessHttpStatusMapperTest {
         assertEquals(HttpStatus.FORBIDDEN, BusinessHttpStatusMapper.toHttpStatus(403));
         assertEquals(HttpStatus.NOT_FOUND, BusinessHttpStatusMapper.toHttpStatus(404));
         assertEquals(HttpStatus.METHOD_NOT_ALLOWED, BusinessHttpStatusMapper.toHttpStatus(405));
+        assertEquals(HttpStatus.CONFLICT, BusinessHttpStatusMapper.toHttpStatus(409));
         assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, BusinessHttpStatusMapper.toHttpStatus(415));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, BusinessHttpStatusMapper.toHttpStatus(429));
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, BusinessHttpStatusMapper.toHttpStatus(500));

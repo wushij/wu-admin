@@ -1,5 +1,5 @@
 import { onShow } from '@dcloudio/uni-app'
-import { registerPageShallowFallback, installH5ShallowStackTrapIfNeeded } from '@/utils/nav/navigate-back'
+import { registerPageShallowFallback, installH5ShallowStackTrapIfNeeded } from '@/composables/nav/navigate-back'
 
 /** 可选：覆盖全局自动推断的 fallback 目标页 */
 export function useShallowStackBackFallback(fallbackUrl: string) {

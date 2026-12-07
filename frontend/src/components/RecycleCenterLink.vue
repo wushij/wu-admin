@@ -12,7 +12,7 @@
 <script setup lang="ts">
 import { Delete } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
-import type { RecycleTypeKey } from '@/views/system/recycle/recycle-config'
+import type { RecycleTypeKey } from '@/api/system/recycle'
 
 import type { ComponentSize } from 'element-plus'
 

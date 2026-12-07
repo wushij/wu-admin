@@ -15,16 +15,23 @@
               </el-select>
             </el-form-item>
             <el-form-item label="AccessKeyId">
-              <el-input v-model="draft.accessKeyId" name="sms-access-key-id" type="password" show-password autocomplete="new-password" placeholder="阿里云 AccessKeyId / 腾讯云 SecretId" :disabled="!canEdit" />
+              <el-input v-model="draft.accessKeyId" name="sms-access-key-id" autocomplete="off" placeholder="阿里云 AccessKeyId / 腾讯云 SecretId" :disabled="!canEdit" />
             </el-form-item>
             <el-form-item label="AccessKeySecret">
-              <el-input v-model="draft.accessKeySecret" name="sms-access-key-secret" type="password" show-password autocomplete="new-password" placeholder="阿里云 AccessKeySecret / 腾讯云 SecretKey" :disabled="!canEdit" />
+              <el-input
+                v-model="draft.accessKeySecret"
+                name="sms-access-key-secret"
+                type="password"
+                autocomplete="new-password"
+                :placeholder="secretPlaceholder(props.secretConfigured?.['sms.accessKeySecret'], ' AccessKeySecret', '阿里云 AccessKeySecret / 腾讯云 SecretKey')"
+                :disabled="!canEdit"
+              />
             </el-form-item>
             <el-form-item label="签名">
               <el-input v-model="draft.signName" name="sms-sign-name" autocomplete="off" placeholder="控制台已审核的短信签名" :disabled="!canEdit" />
             </el-form-item>
             <el-form-item v-if="draft.provider === 'tencent'" label="腾讯云 AppId">
-              <el-input v-model="draft.tencentAppId" name="sms-tencent-app-id" type="password" show-password autocomplete="new-password" placeholder="SmsSdkAppId" :disabled="!canEdit" />
+              <el-input v-model="draft.tencentAppId" name="sms-tencent-app-id" autocomplete="off" placeholder="SmsSdkAppId" :disabled="!canEdit" />
             </el-form-item>
             <el-form-item v-if="draft.provider === 'aliyunAuth'" label="验证码有效期">
               <el-input-number v-model="draft.codeExpireMinutes" :min="1" :max="30" :disabled="!canEdit" />
@@ -87,9 +94,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="createTime" label="时间" min-width="150" show-overflow-tooltip />
-            <el-table-column label="操作" width="68" fixed="right">
+            <el-table-column label="操作" width="76" fixed="right">
               <template #default="{ row }">
-                <el-button link type="danger" size="small" :disabled="!canEdit" @click="$emit('deleteSmsLog', row.id)">
+                <el-button type="danger" plain size="small" :disabled="!canEdit" @click="$emit('deleteSmsLog', row)">
                   删除
                 </el-button>
               </template>
@@ -108,14 +115,16 @@
 <script setup lang="ts">
 import type { ConfigGroupMap } from '@/types/config'
 import type { SmsLogRecord } from '@/types/config'
+import { secretPlaceholder } from '@/utils/secret'
 
-defineProps<{
+const props = defineProps<{
   draft: ConfigGroupMap['sms']
   canEdit: boolean
   smsTesting: boolean
   recentSmsLogs: SmsLogRecord[]
   smsStatusText: (status: number) => string
   smsStatusTagType: (status: number) => 'success' | 'danger' | 'warning'
+  secretConfigured?: Record<string, boolean>
 }>()
 
 const testSmsPhone = defineModel<string>('testSmsPhone', { required: true })
@@ -124,6 +133,6 @@ const testSmsTemplate = defineModel<string>('testSmsTemplate', { required: true 
 defineEmits<{
   testSms: []
   showAllSmsLogs: []
-  deleteSmsLog: [id: number | string]
+  deleteSmsLog: [row: SmsLogRecord]
 }>()
 </script>
