@@ -6,6 +6,7 @@ import com.admin.server.common.core.PageParam;
 import com.admin.server.common.core.PageResult;
 import com.admin.server.common.util.BeanMappingUtils;
 import com.admin.server.platform.support.infrastructure.quartz.CronUtils;
+import com.admin.server.platform.support.infrastructure.quartz.JobInvokeUtil;
 import com.admin.server.platform.support.infrastructure.quartz.ScheduleUtils;
 import com.admin.server.platform.support.interfaces.vo.JobTemplateVO;
 import com.admin.server.platform.support.interfaces.vo.SysJobCreateReqVO;
@@ -165,6 +166,7 @@ public class SysJobServiceImpl extends ServiceImpl<SysJobMapper, SysJobDO> imple
             job.setStatus(0);
         }
         CronUtils.validate(job.getCronExpression());
+        validateInvokeTarget(job.getInvokeTarget());
         save(job);
         try {
             ScheduleUtils.createScheduleJob(scheduler, job);
@@ -182,6 +184,7 @@ public class SysJobServiceImpl extends ServiceImpl<SysJobMapper, SysJobDO> imple
             throw new BusinessException("任务不存在");
         }
         CronUtils.validate(job.getCronExpression());
+        validateInvokeTarget(job.getInvokeTarget());
         updateById(job);
         try {
             ScheduleUtils.updateScheduleJob(scheduler, getById(job.getId()));
@@ -271,6 +274,14 @@ public class SysJobServiceImpl extends ServiceImpl<SysJobMapper, SysJobDO> imple
         int rows = baseMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站任务不存在");
+        }
+    }
+
+    private void validateInvokeTarget(String invokeTarget) {
+        try {
+            JobInvokeUtil.validateAllowedTarget(invokeTarget);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(400, e.getMessage());
         }
     }
 }

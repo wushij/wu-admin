@@ -1,5 +1,6 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { toastLocalError } from '@/shared/http/axiosError'
 import {
   getSecurityEvents,
   getSecurityStats,
@@ -142,6 +143,16 @@ export function useSecurityLogPage() {
     }
   }
 
+  function refreshEventsView() {
+    loadStats()
+    loadEventData()
+  }
+
+  function refreshRiskView() {
+    loadStats()
+    loadRiskData()
+  }
+
   function handleTabChange(tab: string | number) {
     if (tab === 'events') loadEventData()
     else if (tab === 'risk') loadRiskData()
@@ -182,6 +193,7 @@ export function useSecurityLogPage() {
         await unblockRiskSubject(principal, true)
         ElMessage.success(`【${displayName}】已成功解封并清零风险分`)
         loadRiskData()
+        loadEventData()
         loadStats()
       },
     })
@@ -202,19 +214,21 @@ export function useSecurityLogPage() {
   }
 
   async function confirmManualBlock() {
-    if (!blockForm.ip.trim()) {
-      ElMessage.warning('请输入待封禁的 IP 地址')
+    const target = blockForm.ip.trim()
+    if (!target) {
+      ElMessage.warning('请输入待封禁的 IP 地址、用户名或 user:ID')
       return
     }
     try {
-      await blockRiskSubject(blockForm.ip.trim(), blockForm.duration, blockForm.reason)
-      ElMessage.success(`已成功将 IP【${blockForm.ip}】加入封禁黑名单`)
+      await blockRiskSubject(target, blockForm.duration, blockForm.reason)
+      ElMessage.success(`已成功将风险主体【${target}】加入封禁黑名单`)
       blockDialogVisible.value = false
       loadRiskData()
+      loadEventData()
       loadStats()
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : '封禁操作失败'
-      ElMessage.error(message)
+      // 网络与业务错误已由 axios 响应拦截器统一提示，这里仅兜底本地错误，避免重复弹英文提示
+      toastLocalError(err, '封禁操作失败')
     }
   }
 
@@ -277,6 +291,8 @@ export function useSecurityLogPage() {
     blockForm,
     loadEventData,
     loadRiskData,
+    refreshEventsView,
+    refreshRiskView,
     handleRiskQuery,
     resetRiskQuery,
     showSubjectEvents,

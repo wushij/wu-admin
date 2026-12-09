@@ -344,10 +344,19 @@ public final class Sm2Util {
      * @return 解密后的明文密码
      */
     public static String decryptPasswordIfEncrypted(String privateKeyHex, String rawPassword) {
-        if (StrUtil.isBlank(rawPassword) || StrUtil.isBlank(privateKeyHex)) {
+        if (StrUtil.isBlank(rawPassword)) {
             return rawPassword;
         }
         String trimmed = rawPassword.trim();
+        // 私钥未配置时，明文口令原样放行（兼容未启用 SM2 口令加密的部署），与此前行为一致
+        if (StrUtil.isBlank(privateKeyHex)) {
+            if (trimmed.startsWith("sm2:")) {
+                // 口令已是密文而服务端没有私钥：绝不能把密文当成明文口令去比对或落库，
+                // 否则注册会把密文的哈希存进库，该账号从此无法登录
+                throw new com.admin.server.common.exception.BusinessException(500, "服务端未配置 SM2 私钥，无法解密口令");
+            }
+            return rawPassword;
+        }
         // 1. 显式包含 sm2: 标识前缀的满血国密密文
         if (trimmed.startsWith("sm2:")) {
             String cipherHex = trimmed.substring(4);

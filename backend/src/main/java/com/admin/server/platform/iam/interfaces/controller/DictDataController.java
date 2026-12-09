@@ -35,6 +35,7 @@ public class DictDataController {
     private final DictDataService dictDataService;
 
     @PostMapping("/refresh-cache")
+    @Log(title = "字典数据", businessType = Log.BusinessType.OTHER)
     @Operation(summary = "刷新字典 Redis 全量缓存")
     @RequirePermission("system:dict:list")
     public CommonResult<Boolean> refreshCache() {
@@ -133,6 +134,7 @@ public class DictDataController {
     }
 
     @PutMapping("/restore")
+    @Log(title = "字典数据", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复字典数据")
     @RequirePermission(value = "system:dict:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
     public CommonResult<Boolean> restore(@RequestParam Long id) {
@@ -141,6 +143,7 @@ public class DictDataController {
     }
 
     @DeleteMapping("/delete-permanent")
+    @Log(title = "字典数据", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除字典数据")
     @RequirePermission(value = "system:dict:delete", type = RequirePermission.Type.RECYCLE_DELETE)
     public CommonResult<Boolean> deletePermanent(@RequestParam Long id) {

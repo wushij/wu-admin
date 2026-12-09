@@ -10,8 +10,11 @@ import 'highlight.js/styles/github-dark.css'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 
+/** 限制单次代码高亮最大字符数（20KB），防止超长代码块触发 highlight.js ReDoS 卡死页面 */
+const MAX_HIGHLIGHT_CODE_LENGTH = 20_000
+
 function highlightCode(str: string, lang: string): string {
-  if (lang && hljs.getLanguage(lang)) {
+  if (lang && str.length <= MAX_HIGHLIGHT_CODE_LENGTH && hljs.getLanguage(lang)) {
     try {
       return `<pre><code class="hljs language-${lang}">${hljs.highlight(str, { language: lang }).value}</code></pre>`
     } catch {
@@ -31,6 +34,32 @@ const md = new MarkdownIt({
   breaks: true,
   highlight: highlightCode,
 })
+
+/** 链接与图片地址协议白名单：严格禁止 javascript:/vbscript:/data:text/html/data:image/svg+xml */
+const SAFE_URL_PROTOCOLS_RE = /^(?:https?:|mailto:|tel:|\/|#)/i
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=\s]+$/i
+
+/** 剥离控制字符与空白，避免构造含换行/空字节的伪协议绕过校验 */
+function stripControlAndSpaces(input: string): string {
+  let out = ''
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i)
+    if (code > 0x20 && code !== 0x7f) {
+      out += input[i]
+    }
+  }
+  return out
+}
+
+md.validateLink = (url: string): boolean => {
+  const normalized = stripControlAndSpaces(url)
+  if (!normalized) return false
+  if (SAFE_URL_PROTOCOLS_RE.test(normalized) || SAFE_DATA_IMAGE_RE.test(normalized)) {
+    return true
+  }
+  // 无协议前缀的相对路径放行，含未知协议冒号的一律拦截
+  return !/^[a-z][a-z0-9+.-]*:/i.test(normalized)
+}
 
 // 修复 linkify-it 对中文括号（）及标点符号的过度匹配 bug
 const CJK_AND_FULL_WIDTH_PUNCTUATION_RE =
@@ -127,8 +156,24 @@ function renderKatexHtml(formula: string, displayMode: boolean): string {
     displayMode,
     throwOnError: false,
     strict: 'ignore',
+    trust: false,
     errorColor: 'inherit',
   })
+}
+
+/**
+ * 纵深 HTML 消毒：清理高危可执行标签、内联事件属性与危险伪协议。
+ * 保留 markdown-it / highlight.js / KaTeX 渲染所需的正常排版标签与类名。
+ */
+function sanitizeRenderedHtml(html: string): string {
+  if (!html) return ''
+  return html
+    .replace(/<(script|iframe|object|embed|form|base|meta|link|style)\b[\s\S]*?(?:<\/\1\s*>|>)/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(
+      /\b(href|src|xlink:href)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*(?:text\/html|image\/svg\+xml))[^"']*\2/gi,
+      '$1=$2#$2',
+    )
 }
 
 function extractMathPlaceholders(
@@ -217,7 +262,7 @@ function renderMarkdownH5(content: string): string {
   inlineKatexMap.forEach((htmlVal, key) => {
     html = replaceLiteral(html, key, htmlVal)
   })
-  return html
+  return sanitizeRenderedHtml(html)
 }
 
 // 中文全角标点（紧贴 ** 时会让 CommonMark 强调边界判定失败，导致 ** 原样显示）

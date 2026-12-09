@@ -86,6 +86,7 @@ public class MenuController {
                 menuService.recyclePage(pageParam, name, status), MenuVO.class));
     }
 
+    @Log(title = "菜单管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复菜单")
     @PutMapping("/restore")
     @RequirePermission(value = "system:menu:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
@@ -94,6 +95,7 @@ public class MenuController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "菜单管理", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除菜单")
     @DeleteMapping("/delete-permanent")
     @RequirePermission(value = "system:menu:delete", type = RequirePermission.Type.RECYCLE_DELETE)
@@ -102,6 +104,7 @@ public class MenuController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "菜单管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "更新菜单状态")
     @PutMapping("/update-status")
     @RequirePermission("system:menu:update")

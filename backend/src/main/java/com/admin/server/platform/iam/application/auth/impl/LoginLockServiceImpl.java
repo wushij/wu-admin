@@ -7,6 +7,7 @@ import com.admin.server.platform.config.api.AuthConfigPort;
 import com.admin.server.platform.security.api.SecurityFacade;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RAtomicLong;
 import org.redisson.api.RBucket;
 import org.redisson.api.RKeys;
 import org.redisson.api.RedissonClient;
@@ -79,10 +80,13 @@ public class LoginLockServiceImpl implements LoginLockService {
 
     @Override
     public void clearLoginFailure(String username, String ip) {
-        redissonClient.getBucket(LOGIN_FAIL_USER_KEY + username).delete();
-        redissonClient.getBucket(LOGIN_FAIL_IP_KEY + ip).delete();
-        redissonClient.getBucket(LOGIN_LOCK_USER_KEY + username).delete();
-        redissonClient.getBucket(LOGIN_LOCK_IP_KEY + ip).delete();
+        // 仅清除当前账号维度的失败计数与锁，禁止清除 IP 维度失败/锁定记录：
+        // 否则攻击者注册小号登录成功一次即可清零 IP 计数，彻底绕过 IP 登录锁防线。
+        if (StringUtils.hasText(username)) {
+            String key = username.trim();
+            redissonClient.getAtomicLong(LOGIN_FAIL_USER_KEY + key).delete();
+            redissonClient.getBucket(LOGIN_LOCK_USER_KEY + key).delete();
+        }
     }
 
     @Override
@@ -90,7 +94,8 @@ public class LoginLockServiceImpl implements LoginLockService {
         if (!StringUtils.hasText(username)) {
             return LoginLockStatusVO.unlocked(0);
         }
-        RBucket<Long> lockBucket = redissonClient.getBucket(LOGIN_LOCK_USER_KEY + username.trim());
+        String key = username.trim();
+        RBucket<Long> lockBucket = redissonClient.getBucket(LOGIN_LOCK_USER_KEY + key);
         Long lockAt = lockBucket.get();
         if (lockAt != null) {
             long ttlMs = lockBucket.remainTimeToLive();
@@ -98,9 +103,7 @@ public class LoginLockServiceImpl implements LoginLockService {
                 return LoginLockStatusVO.locked((ttlMs + 999) / 1000);
             }
         }
-        RBucket<Integer> failBucket = redissonClient.getBucket(LOGIN_FAIL_USER_KEY + username.trim());
-        Integer failCount = failBucket.get();
-        return LoginLockStatusVO.unlocked(failCount == null ? 0 : failCount);
+        return LoginLockStatusVO.unlocked(readFailCount(LOGIN_FAIL_USER_KEY + key));
     }
 
     @Override
@@ -122,7 +125,8 @@ public class LoginLockServiceImpl implements LoginLockService {
         if (!StringUtils.hasText(ip)) {
             return LoginLockStatusVO.unlocked(0);
         }
-        RBucket<Long> lockBucket = redissonClient.getBucket(LOGIN_LOCK_IP_KEY + ip.trim());
+        String key = ip.trim();
+        RBucket<Long> lockBucket = redissonClient.getBucket(LOGIN_LOCK_IP_KEY + key);
         Long lockAt = lockBucket.get();
         if (lockAt != null) {
             long ttlMs = lockBucket.remainTimeToLive();
@@ -130,9 +134,7 @@ public class LoginLockServiceImpl implements LoginLockService {
                 return LoginLockStatusVO.locked((ttlMs + 999) / 1000);
             }
         }
-        RBucket<Integer> failBucket = redissonClient.getBucket(LOGIN_FAIL_IP_KEY + ip.trim());
-        Integer failCount = failBucket.get();
-        return LoginLockStatusVO.unlocked(failCount == null ? 0 : failCount);
+        return LoginLockStatusVO.unlocked(readFailCount(LOGIN_FAIL_IP_KEY + key));
     }
 
     @Override
@@ -155,7 +157,7 @@ public class LoginLockServiceImpl implements LoginLockService {
             return;
         }
         String key = username.trim();
-        redissonClient.getBucket(LOGIN_FAIL_USER_KEY + key).delete();
+        redissonClient.getAtomicLong(LOGIN_FAIL_USER_KEY + key).delete();
         redissonClient.getBucket(LOGIN_LOCK_USER_KEY + key).delete();
     }
 
@@ -165,7 +167,7 @@ public class LoginLockServiceImpl implements LoginLockService {
             return;
         }
         String key = ip.trim();
-        redissonClient.getBucket(LOGIN_FAIL_IP_KEY + key).delete();
+        redissonClient.getAtomicLong(LOGIN_FAIL_IP_KEY + key).delete();
         redissonClient.getBucket(LOGIN_LOCK_IP_KEY + key).delete();
     }
 
@@ -210,14 +212,24 @@ public class LoginLockServiceImpl implements LoginLockService {
         return lockType + "已被临时锁定，请" + minutes + "分钟后再试";
     }
 
+    private int readFailCount(String failKey) {
+        try {
+            return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, redissonClient.getAtomicLong(failKey).get()));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private void increaseFailAndLock(String failKey, String lockKey, int maxRetry, long lockMinutes) {
-        RBucket<Integer> failBucket = redissonClient.getBucket(failKey);
-        Integer failCount = failBucket.get();
-        int nextCount = (failCount == null ? 0 : failCount) + 1;
-        setWithTtl(failBucket, nextCount, lockMinutes, TimeUnit.MINUTES);
+        // 使用 Redis 原子自增，避免并发撞库时读到相同旧计数绕过锁定阈值
+        RAtomicLong counter = redissonClient.getAtomicLong(failKey);
+        long nextCount = counter.incrementAndGet();
+        if (nextCount == 1L) {
+            counter.expire(Duration.ofMinutes(lockMinutes));
+        }
         if (nextCount >= maxRetry) {
             setWithTtl(redissonClient.getBucket(lockKey), System.currentTimeMillis(), lockMinutes, TimeUnit.MINUTES);
-            failBucket.delete();
+            counter.delete();
         }
     }
 

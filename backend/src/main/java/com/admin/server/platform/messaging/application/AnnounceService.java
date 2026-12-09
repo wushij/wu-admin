@@ -205,9 +205,11 @@ public class AnnounceService {
 
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
-        if (announceMapper.selectById(id) == null) {
+        AnnounceDO announce = announceMapper.selectById(id);
+        if (announce == null) {
             throw new BusinessException(404, "通知不存在");
         }
+        OperLogContext.setAction("删除通知「" + OperLogContext.displayName(announce.getTitle(), id) + "」");
         announceMapper.deleteById(id);
     }
 
@@ -219,6 +221,7 @@ public class AnnounceService {
 
     @Transactional(rollbackFor = Exception.class)
     public void restore(Long id) {
+        OperLogContext.setAction("恢复通知");
         int rows = announceMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站通知不存在");
@@ -227,6 +230,7 @@ public class AnnounceService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deletePermanent(Long id) {
+        OperLogContext.setAction("彻底删除通知");
         int rows = announceMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站通知不存在");

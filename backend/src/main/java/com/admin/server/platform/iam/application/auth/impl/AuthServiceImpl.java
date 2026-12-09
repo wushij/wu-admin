@@ -9,7 +9,10 @@ import cn.hutool.core.util.StrUtil;
 import com.admin.server.common.exception.BusinessException;
 import com.admin.server.common.util.IpLocationUtils;
 import com.admin.server.common.util.UserAgentUtils;
+import com.admin.server.framework.security.core.crypto.Sm3PasswordEncoder;
+import com.admin.server.framework.security.core.service.SessionKeyManager;
 import com.admin.server.framework.security.core.service.TokenService;
+import com.admin.server.framework.security.core.util.SecureRandomUtil;
 import com.admin.server.framework.security.core.util.Sm2Util;
 import com.admin.server.platform.iam.api.RegisterSubmittedEvent;
 import com.admin.server.platform.iam.application.ErrorCodeConstants;
@@ -77,9 +80,14 @@ public class AuthServiceImpl implements AuthService {
     private final com.admin.server.framework.security.core.service.VerificationCodeGuard verificationCodeGuard;
     private final com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
     private final com.admin.server.framework.security.core.crypto.Sm3PasswordEncoder sm3PasswordEncoder;
-    private final org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
+    private final com.admin.server.framework.security.core.service.SessionKeyManager sessionKeyManager;
+    private final com.admin.server.platform.security.api.SecurityFacade securityFacade;
 
     private static final String CAPTCHA_KEY = "captcha:";
+    /** 图形验证码字符集：剔除易混淆的字母 i、l（含大写 I、L），避免人工识别失败 */
+    private static final String CAPTCHA_CHARS = "ABCDEFGHJKMNOPQRSTUVWXYZabcdefghjkmnopqrstuvwxyz0123456789";
+    /** 图形验证码位数 */
+    private static final int CAPTCHA_CODE_LENGTH = 4;
     private static final String SMS_CODE_KEY = "sms:login:";
     private static final String SMS_LIMIT_KEY = "sms:limit:";
     private static final String SMS_DAILY_PHONE_KEY = "sms:daily:phone:";
@@ -103,7 +111,22 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(429, rlMsg);
         }
         String uuid = IdUtil.simpleUUID();
-        LineCaptcha lineCaptcha = CaptchaUtil.createLineCaptcha(130, 48, 4, 50);
+        // 图形验证码同样是「猜中即可绕过人机校验」的凭证，字符必须来自密码学安全随机数；
+        // 字符集沿用剔除易混淆字母后的集合，只替换随机源。
+        // CodeGenerator 有两个抽象方法，不能用 lambda，这里用匿名类实现。
+        LineCaptcha lineCaptcha = CaptchaUtil.createLineCaptcha(130, 48,
+                new cn.hutool.captcha.generator.CodeGenerator() {
+                    @Override
+                    public String generate() {
+                        return SecureRandomUtil.randomFromAlphabet(
+                                CAPTCHA_CHARS.toCharArray(), CAPTCHA_CODE_LENGTH);
+                    }
+
+                    @Override
+                    public boolean verify(String code, String userInputCode) {
+                        return StrUtil.equalsIgnoreCase(code, userInputCode);
+                    }
+                }, 50);
         String code = lineCaptcha.getCode();
         String imageBase64 = lineCaptcha.getImageBase64();
         RBucket<String> bucket = redissonClient.getBucket(CAPTCHA_KEY + uuid);
@@ -145,6 +168,9 @@ public class AuthServiceImpl implements AuthService {
         }
         UserDO user = userMapper.selectOne(new LambdaQueryWrapper<UserDO>().eq(UserDO::getUsername, username));
         if (user == null) {
+            // 账号不存在时同样做一次口令散列：否则该分支会比「口令错误」快出一个散列的耗时，
+            // 攻击者可以据此枚举出真实存在的用户名。校验对象是占位哈希，结果必然为 false。
+            passwordEncoder.matches(resolvePassword(reqVO.getPassword()), Sm3PasswordEncoder.TIMING_EQUALIZATION_HASH);
             loginLockService.recordLoginFailure(username, clientIp);
             recordLoginLog(null, username, 1, "用户不存在", clientIp, userAgent);
             throw new BusinessException(400, "账号或密码错误");
@@ -209,7 +235,7 @@ public class AuthServiceImpl implements AuthService {
         if (user == null) {
             loginLockService.recordLoginFailure(username, clientIp);
             recordLoginLog(null, username, 1, "该手机号未绑定任何账号", clientIp, userAgent);
-            throw new BusinessException(400, "该手机号未绑定任何账号");
+            throw new BusinessException(400, "短信验证码错误或已过期");
         }
         String statusErr = checkUserLoginStatus(user);
         if (statusErr != null) {
@@ -235,9 +261,7 @@ public class AuthServiceImpl implements AuthService {
         if (rateErr != null) {
             throw new BusinessException(429, rateErr);
         }
-        if (findUserByMobile(phone) == null) {
-            throw new BusinessException(400, "该手机号未绑定任何账号");
-        }
+        // 安全加固：先校验人机滑块再查库，杜绝未过人机校验即可批量枚举已注册手机号
         if (authConfigPort.isSmsLoginSliderCaptchaEnabled()) {
             String sliderErr = sliderCaptchaService.verifyAndConsume(
                     reqVO.getUuid(), reqVO.getCode(), "sms", clientIp);
@@ -245,7 +269,14 @@ public class AuthServiceImpl implements AuthService {
                 throw new BusinessException(400, sliderErr);
             }
         }
-        String code = String.valueOf((int) ((Math.random() * 9 + 1) * 100000));
+        if (findUserByMobile(phone) == null) {
+            // 模糊化防枚举：对未绑定手机号记录频控后静默成功返回，避免暴露账号绑定状态
+            recordSmsSendOnSuccess(phone, clientIp);
+            log.info("[防枚举] 短信登录发码命中未绑定手机号，已静默忽略 ip={}", clientIp);
+            return;
+        }
+        // 验证码是登录凭证的一种，必须用密码学安全随机数生成；6 位、首位不为 0
+        String code = String.valueOf(SecureRandomUtil.randomInt(100_000, 1_000_000));
         boolean success = smsFacade.sendCode(phone, code);
         if (!success) {
             throw new BusinessException(500, "短信发送失败，请稍后重试");
@@ -318,16 +349,18 @@ public class AuthServiceImpl implements AuthService {
         if (rlMsg != null) {
             throw new BusinessException(429, rlMsg);
         }
-        UserDO user = findUserByEmail(email);
-        if (user == null) {
-            throw new BusinessException(400, "该邮箱未绑定任何账号，请先在系统内绑定邮箱");
-        }
+        // 安全加固：人机校验前置到查库之前，防止批量枚举已绑定邮箱
         if (authConfigPort.isEmailLoginSliderCaptchaEnabled()) {
             String sliderErr = sliderCaptchaService.verifyAndConsume(
                     reqVO.getUuid(), reqVO.getCode(), "email", clientIp);
             if (sliderErr != null) {
                 throw new BusinessException(400, sliderErr);
             }
+        }
+        UserDO user = findUserByEmail(email);
+        if (user == null) {
+            log.info("[防枚举] 邮箱登录发码命中未绑定邮箱，已静默忽略 ip={}", clientIp);
+            return;
         }
         String err = emailFacade.sendCode(email, "login");
         if (err != null) {
@@ -393,13 +426,15 @@ public class AuthServiceImpl implements AuthService {
         UserDO existing = userMapper.selectByUsernameRaw(username);
         if (existing != null) {
             if (existing.getDeleted() != null && existing.getDeleted() == 1) {
-                restoreAndRegister(existing, reqVO, password);
-                return authConfigPort.isRegisterNeedAudit();
+                // 安全加固：严禁复活旧软删除主键（会继承前任 user_id 关联的订单/消息/工单等历史数据）。
+                // 先将已软删除记录重命名为归档名以释放原用户名，再照常插入全新 user_id 记录。
+                archiveDeletedUserForNewRegister(existing, username);
+            } else {
+                if (existing.getStatus() != null && existing.getStatus() == 2) {
+                    throw new BusinessException(400, "该用户名正在审核中，请等待管理员处理");
+                }
+                throw new BusinessException(400, "用户名已存在");
             }
-            if (existing.getStatus() != null && existing.getStatus() == 2) {
-                throw new BusinessException(400, "该用户名正在审核中，请等待管理员处理");
-            }
-            throw new BusinessException(400, "用户名已存在");
         }
         UserDO user = new UserDO();
         user.setUsername(username);
@@ -455,51 +490,29 @@ public class AuthServiceImpl implements AuthService {
         result.put("token", StpUtil.getTokenValue());
 
         // 【安全加固与体验优化】登录成功时随响应原子下发会话密钥，杜绝前端网络竞态。
-        // 注意：必须沿用该 clientId 已协商过的会话密钥，不能重新生成。
-        // 登录响应本身可能正使用旧密钥加密（客户端持有），若此处轮换密钥，
-        // 响应加密阶段拿到的就是新密钥，客户端会因 GCM Tag 校验失败而无法解析登录结果。
+        // 同一账号重复登录时沿用该 clientId 已协商过的会话密钥，不能无故重新生成：
+        // 登录请求可能已使用旧密钥加密，响应加密固定复用请求阶段的同一把密钥，
+        // 无故轮换会让客户端持有过期密钥。只有归属账号变化时才作废旧密钥。
         if (isValidClientId(clientId)) {
             long signTtlMinutes = authConfigPort.getSessionSignTtlMinutes();
+            // 先登记归属：同一浏览器切换账号时，前一个账号的密钥会被作废，下面随即重新生成
+            sessionKeyManager.bindOwner(clientId, user.getId(), signTtlMinutes);
             boolean signActive = authConfigPort.isSm2SignEffective();
             boolean sm4Active = authConfigPort.isSm4EncryptEffective();
             if (signActive) {
-                String signKey = obtainSessionKey("security:session-sign:" + clientId, 64, signTtlMinutes);
+                String signKey = sessionKeyManager.obtainOrCreate(
+                        SessionKeyManager.SESSION_SIGN_KEY_PREFIX + clientId, 64, signTtlMinutes);
                 result.put("sm3SignKey", signKey);
             }
             if (sm4Active) {
-                String sm4Key = obtainSessionKey("security:session-sm4:" + clientId, 32, signTtlMinutes);
+                String sm4Key = sessionKeyManager.obtainOrCreate(
+                        SessionKeyManager.SESSION_SM4_KEY_PREFIX + clientId, 32, signTtlMinutes);
                 result.put("sm4Key", sm4Key);
             }
             result.put("ttlMinutes", signTtlMinutes);
         }
 
         return result;
-    }
-
-    /**
-     * 获取会话临时密钥：优先复用 Redis 中已存在的密钥并续期，不存在时才原子创建。
-     * <p>复用而非轮换的原因：登录请求可能已使用旧密钥加密，登录响应必须能被同一把密钥解开；
-     * 使用 {@code setIfAbsent} 保证并发登录时不会互相覆盖已生效的密钥。</p>
-     *
-     * @param redisKey   Redis 键（security:session-sign:xxx / security:session-sm4:xxx）
-     * @param length     随机密钥长度（SM3：64 位 Hex；SM4：32 位 Hex）
-     * @param ttlMinutes 有效期（分钟）
-     */
-    private String obtainSessionKey(String redisKey, int length, long ttlMinutes) {
-        String existing = stringRedisTemplate.opsForValue().get(redisKey);
-        if (StrUtil.isNotBlank(existing)) {
-            stringRedisTemplate.expire(redisKey, ttlMinutes, TimeUnit.MINUTES);
-            return existing;
-        }
-        String candidate = cn.hutool.core.util.RandomUtil.randomString("0123456789abcdef", length);
-        Boolean created = stringRedisTemplate.opsForValue()
-                .setIfAbsent(redisKey, candidate, ttlMinutes, TimeUnit.MINUTES);
-        if (Boolean.TRUE.equals(created)) {
-            return candidate;
-        }
-        // 并发场景：其他请求已抢先写入，读取最终生效值
-        String current = stringRedisTemplate.opsForValue().get(redisKey);
-        return StrUtil.isNotBlank(current) ? current : candidate;
     }
 
     private boolean isValidClientId(String clientId) {
@@ -543,7 +556,7 @@ public class AuthServiceImpl implements AuthService {
         if (AuthConfigPort.CAPTCHA_TYPE_SLIDER.equals(captchaType)) {
             return sliderCaptchaService.verifyAndConsume(reqVO.getUuid(), reqVO.getCode(), "login", clientIp);
         }
-        return validateImageCaptcha(reqVO.getUuid(), captchaInput);
+        return validateImageCaptcha(reqVO.getUuid(), captchaInput, clientIp, "/auth/login");
     }
 
     private String validateSmsLoginCaptcha(LoginReqVO reqVO) {
@@ -552,7 +565,7 @@ public class AuthServiceImpl implements AuthService {
         String captchaInput = reqVO.getCode() == null ? "" : reqVO.getCode().trim();
         if (!phone.matches("^1[3-9]\\d{9}$")) return "请输入正确的手机号";
         if (captchaInput.isEmpty()) return "请输入短信验证码";
-        if (findUserByMobile(phone) == null) return "该手机号未绑定任何账号";
+        // 防枚举：先做失败频控与验证码核验，再由外层处理绑定状态；绝不在验码前暴露手机号是否已绑定账号
         String guardErr = verificationCodeGuard.check("sms-login", phone);
         if (guardErr != null) {
             return guardErr;
@@ -564,7 +577,7 @@ public class AuthServiceImpl implements AuthService {
             verificationCodeGuard.clear("sms-login", phone);
             return null;
         }
-        if (authConfigPort.isAliyunAuthSmsProvider()) {
+        if (authConfigPort.isAliyunAuthSmsProvider() && findUserByMobile(phone) != null) {
             boolean pass = smsFacade.verifyCode(phone, captchaInput);
             if (pass) {
                 bucket.delete();
@@ -597,10 +610,20 @@ public class AuthServiceImpl implements AuthService {
         if (AuthConfigPort.CAPTCHA_TYPE_SLIDER.equals(captchaType)) {
             return sliderCaptchaService.verifyAndConsume(uuid, code, "register", clientIp);
         }
-        return validateImageCaptcha(uuid, captchaInput);
+        return validateImageCaptcha(uuid, captchaInput, clientIp, "/auth/register");
     }
 
     private String checkUserLoginStatus(UserDO user) {
+        if (user.getId() != null && securityFacade != null) {
+            try {
+                // 账号级风控封禁拦截：避免被踢下线的风控账号直接通过 /auth/login 重新签发 Token 绕过封禁
+                if (securityFacade.isPrincipalBlocked("user:" + user.getId())) {
+                    return "账号因异常行为被临时限制，请稍后再试";
+                }
+            } catch (Exception e) {
+                log.warn("登录校验账号风控封禁状态失败，按放行处理: userId={}, error={}", user.getId(), e.getMessage());
+            }
+        }
         if (user.getStatus() == null || user.getStatus() == 1) return null;
         if (user.getStatus() == 0) return "账号已停用，请联系管理员";
         if (user.getStatus() == 2) return "账号待审核，请等待管理员审核通过";
@@ -608,13 +631,29 @@ public class AuthServiceImpl implements AuthService {
         return "账号状态异常，无法登录";
     }
 
-    private String validateImageCaptcha(String uuid, String captchaInput) {
+    private String validateImageCaptcha(String uuid, String captchaInput, String clientIp, String uri) {
         String captchaUuid = uuid == null ? "" : uuid.trim();
         if (captchaUuid.isEmpty() || captchaInput.isEmpty()) return "请先完成图形验证码";
         RBucket<String> bucket = redissonClient.getBucket(CAPTCHA_KEY + captchaUuid);
-        String captchaCode = bucket.get();
-        if (captchaCode == null || !captchaCode.equals(captchaInput.toLowerCase())) return "验证码错误或已过期";
-        bucket.delete();
+        // 原子消费一次性图形验证码：无论输入对错立即销毁，彻底消除并发复用窗口与同一 uuid 暴力枚举
+        String captchaCode;
+        try {
+            captchaCode = bucket.getAndDelete();
+        } catch (Exception e) {
+            captchaCode = bucket.get();
+            bucket.delete();
+        }
+        if (captchaCode == null || !captchaCode.equals(captchaInput.toLowerCase())) {
+            if (securityFacade != null && StrUtil.isNotBlank(clientIp)) {
+                try {
+                    securityFacade.addRisk(clientIp, clientIp, 3, "CAPTCHA_FAIL", "WARNING",
+                            uri, "POST", "", "图形验证码校验失败");
+                } catch (Exception ignored) {
+                    // 记分失败不影响正常验证码拒绝
+                }
+            }
+            return "验证码错误或已过期";
+        }
         return null;
     }
 
@@ -681,72 +720,21 @@ public class AuthServiceImpl implements AuthService {
         return prefixKey + LocalDate.now();
     }
 
-    private void restoreAndRegister(UserDO deletedUser, RegisterReqVO reqVO, String password) {
+    /**
+     * 释放已被软删除记录占用的用户名：将历史软删除行改名为归档名，
+     * 从而确保新注册始终分配全新 {@code user_id}，与前任账号的历史业务数据彻底隔离。
+     */
+    private void archiveDeletedUserForNewRegister(UserDO deletedUser, String username) {
         if (deletedUser.getId() == null) {
             throw new BusinessException(400, "用户数据异常");
         }
-        if (userMapper.restoreById(deletedUser.getId()) <= 0) {
-            throw new BusinessException(400, "无法恢复该用户名，请联系管理员从回收站彻底删除后再注册");
+        String suffix = "_del_" + deletedUser.getId() + "_" + (System.currentTimeMillis() % 100000);
+        int maxPrefixLen = Math.max(1, 50 - suffix.length());
+        String prefix = username.length() > maxPrefixLen ? username.substring(0, maxPrefixLen) : username;
+        String archivedUsername = prefix + suffix;
+        if (userMapper.archiveDeletedUsername(deletedUser.getId(), archivedUsername) <= 0) {
+            throw new BusinessException(400, "该用户名暂不可用，请更换其他用户名重试");
         }
-        UserDO user = userMapper.selectById(deletedUser.getId());
-        if (user == null) {
-            throw new BusinessException(500, "恢复账号失败，请稍后重试");
-        }
-        String username = deletedUser.getUsername();
-        user.setPassword(passwordEncoder.encode(password));
-        user.setNickname(reqVO.getNickname() != null ? reqVO.getNickname() : username);
-        user.setStatus(authConfigPort.isRegisterNeedAudit() ? 2 : 1);
-        userMapper.updateById(user);
-        // 恢复同名账号时，原手机号/邮箱可能已因删除流程被置空盲索引，
-        // 或已被其他在用账号占用（uk_mobile_hash 唯一键会直接拒绝恢复）。
-        // 这是重新注册而非「找回旧资料」，因此旧号码无法保留时清空，
-        // 避免用户因历史数据无法注册成功。
-        resetBlindIndexAfterRestore(user);
-        assignRegisterDefaultRole(user);
-        if (authConfigPort.isRegisterNeedAudit()) {
-            eventPublisher.publish(new RegisterSubmittedEvent(user.getId(), user.getUsername(), user.getNickname(), user.getMobile(), LocalDateTime.now()));
-        }
-    }
-
-    /**
-     * 恢复同名账号后重建盲索引。
-     *
-     * <p>若原号码/邮箱已被其他在用账号占用，清空该字段的明文与盲索引，
-     * 让用户注册后自行重新绑定，而不是让注册整体失败。</p>
-     */
-    private void resetBlindIndexAfterRestore(UserDO user) {
-        String mobile = user.getMobile();
-        String email = user.getEmail();
-        String mobileHash = mobile != null && !mobile.isBlank() ? blindIndexService.generate(mobile) : null;
-        String emailHash = email != null && !email.isBlank() ? blindIndexService.generate(email) : null;
-
-        if (mobileHash != null && isBlindIndexOccupied(UserDO::getMobileHash, mobileHash, user.getId())) {
-            user.setMobile(null);
-            mobileHash = null;
-        }
-        if (emailHash != null && isBlindIndexOccupied(UserDO::getEmailHash, emailHash, user.getId())) {
-            user.setEmail(null);
-            emailHash = null;
-        }
-        user.setMobileHash(mobileHash);
-        user.setEmailHash(emailHash);
-        // 清空明文必须走 UpdateWrapper：updateById 的 NOT_NULL 策略会跳过 null
-        userMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserDO>()
-                .eq(UserDO::getId, user.getId())
-                .set(UserDO::getMobile, user.getMobile())
-                .set(UserDO::getEmail, user.getEmail())
-                .set(UserDO::getMobileHash, mobileHash)
-                .set(UserDO::getEmailHash, emailHash));
-    }
-
-    /** 判断盲索引是否已被其他未删除账号占用 */
-    private boolean isBlindIndexOccupied(
-            com.baomidou.mybatisplus.core.toolkit.support.SFunction<UserDO, String> column,
-            String hash, Long selfId) {
-        return userMapper.selectCount(new LambdaQueryWrapper<UserDO>()
-                .eq(column, hash)
-                .eq(UserDO::getDeleted, 0)
-                .ne(UserDO::getId, selfId)) > 0;
     }
 
     private void assignRegisterDefaultRole(UserDO user) {
@@ -809,7 +797,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * 存量口令静默升级：把 BCrypt 哈希重算为 SM3-KDF 并回写。
+     * 存量口令静默升级：把历史格式的哈希（BCrypt、v1 自定义迭代、低轮数 v2）重算为当前强度的 v2 并回写。
      *
      * <p>只在登录校验已通过后调用，因此明文口令是可信的。
      * 升级失败（例如数据库瞬时不可用）不影响本次登录，
@@ -828,7 +816,7 @@ public class AuthServiceImpl implements AuthService {
             update.setId(user.getId());
             update.setPassword(sm3PasswordEncoder.encode(plainPassword));
             userMapper.updateById(update);
-            log.info("账号 [{}] 的口令哈希已从 BCrypt 静默升级为 SM3-KDF", user.getUsername());
+            log.info("账号 [{}] 的口令哈希已静默升级为当前强度的 PBKDF2-HMAC-SM3 格式", user.getUsername());
         } catch (Exception e) {
             log.warn("账号 [{}] 的口令哈希升级失败，下次登录将重试: {}", user.getUsername(), e.getMessage());
         }

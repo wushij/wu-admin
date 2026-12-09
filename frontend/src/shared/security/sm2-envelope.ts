@@ -23,6 +23,7 @@ import {
   sm4GcmEncrypt,
   stringToUtf8Bytes,
 } from './sm4'
+import { bindComplianceNotice } from './compliance'
 
 /** 协议标识，与后端 Sm2EnvelopeService.PROTOCOL_MODE 一致 */
 export const SM2_ENVELOPE_PROTOCOL = 'SM2-SM4-GCM'
@@ -208,3 +209,5 @@ export function decryptSealedResponse(sealed: SealedRequest, cipherBase64: strin
   }
   return sm4GcmDecrypt(sealed.responseKey16, cipherBase64.trim(), sealed.responseAad)
 }
+
+bindComplianceNotice(createSealedRequest)

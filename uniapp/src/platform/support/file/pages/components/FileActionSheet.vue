@@ -110,8 +110,9 @@ function onDelete() {
   justify-content: center;
   min-height: 104rpx;
   margin-bottom: 16rpx;
-  border-radius: $radius-xl;
-  background: $color-bg-card;
+  border-radius: $radius-full;
+  border: 1.5rpx solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.96);
   box-shadow: $shadow-elevated;
 
   &:active {
@@ -134,8 +135,9 @@ function onDelete() {
   height: 96rpx;
   line-height: 96rpx;
   text-align: center;
-  border-radius: $radius-xl;
-  background: $color-bg-card;
+  border-radius: $radius-full;
+  border: 1.5rpx solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.96);
   font-size: $font-size-md;
   font-weight: $font-weight-semibold;
   color: $color-text-secondary;

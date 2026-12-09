@@ -113,8 +113,70 @@ class SliderCaptchaServiceTest {
     }
 
     @Test
-    @DisplayName("verifyChallenge：轨迹与缺口匹配时签发一次性票据")
+    @DisplayName("verifyChallenge：轨迹与缺口匹配时原子消费并签发一次性票据")
     void verifyChallenge_issuesTicket() {
+        SliderCaptchaService.ChallengeState state = new SliderCaptchaService.ChallengeState();
+        state.setTargetX(180);
+        state.setPieceTop(74);
+        state.setScene("login");
+        state.setClientIp("127.0.0.1");
+        state.setFailCount(0);
+        state.setCreatedAt(System.currentTimeMillis() - 600L);
+
+        String stateJson = JSONUtil.toJsonStr(state);
+        @SuppressWarnings("unchecked")
+        RBucket<String> challengeBucket = mock(RBucket.class);
+        @SuppressWarnings("unchecked")
+        RBucket<String> ticketBucket = mock(RBucket.class);
+        when(redissonClient.<String>getBucket("captcha:slider:challenge:abc")).thenReturn(challengeBucket);
+        when(challengeBucket.get()).thenReturn(stateJson);
+        when(challengeBucket.getAndDelete()).thenReturn(stateJson);
+        when(redissonClient.<String>getBucket(startsWith("captcha:slider:ticket:ct_slider_"))).thenReturn(ticketBucket);
+
+        Map<String, Object> result = sliderCaptchaService.verifyChallenge(
+                "abc", 180, 520, buildEvents(180), "127.0.0.1");
+
+        assertNotNull(result.get("ticket"));
+        assertTrue(String.valueOf(result.get("ticket")).startsWith("ct_slider_"));
+        verify(challengeBucket).getAndDelete();
+        verify(ticketBucket).set(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("verifyChallenge：并发重复提交同一 challenge 时仅首个成功，后续被 getAndDelete 原子拒绝（防一码多票）")
+    void verifyChallenge_preventsConcurrentMultiTicket() {
+        SliderCaptchaService.ChallengeState state = new SliderCaptchaService.ChallengeState();
+        state.setTargetX(180);
+        state.setPieceTop(74);
+        state.setScene("login");
+        state.setClientIp("127.0.0.1");
+        state.setFailCount(0);
+        state.setCreatedAt(System.currentTimeMillis() - 600L);
+
+        String stateJson = JSONUtil.toJsonStr(state);
+        @SuppressWarnings("unchecked")
+        RBucket<String> challengeBucket = mock(RBucket.class);
+        @SuppressWarnings("unchecked")
+        RBucket<String> ticketBucket = mock(RBucket.class);
+        when(redissonClient.<String>getBucket("captcha:slider:challenge:race")).thenReturn(challengeBucket);
+        when(challengeBucket.get()).thenReturn(stateJson);
+        // 第一次原子取出成功，第二次竞态已被消费返回 null
+        when(challengeBucket.getAndDelete()).thenReturn(stateJson, (String) null);
+        when(redissonClient.<String>getBucket(startsWith("captcha:slider:ticket:ct_slider_"))).thenReturn(ticketBucket);
+
+        Map<String, Object> first = sliderCaptchaService.verifyChallenge(
+                "race", 180, 520, buildEvents(180), "127.0.0.1");
+        assertNotNull(first.get("ticket"));
+
+        BusinessException secondEx = assertThrows(BusinessException.class,
+                () -> sliderCaptchaService.verifyChallenge("race", 180, 520, buildEvents(180), "127.0.0.1"));
+        assertEquals("验证已过期，请刷新后重试", secondEx.getMessage());
+        verify(ticketBucket, times(1)).set(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("verifyChallenge：取图后极短时间（<150ms）即提交伪造长耗时轨迹时直接拒绝")
+    void verifyChallenge_rejectsInstantScriptSubmission() {
         SliderCaptchaService.ChallengeState state = new SliderCaptchaService.ChallengeState();
         state.setTargetX(180);
         state.setPieceTop(74);
@@ -125,19 +187,25 @@ class SliderCaptchaServiceTest {
 
         @SuppressWarnings("unchecked")
         RBucket<String> challengeBucket = mock(RBucket.class);
-        @SuppressWarnings("unchecked")
-        RBucket<String> ticketBucket = mock(RBucket.class);
-        when(redissonClient.<String>getBucket("captcha:slider:challenge:abc")).thenReturn(challengeBucket);
+        when(redissonClient.<String>getBucket("captcha:slider:challenge:fast")).thenReturn(challengeBucket);
         when(challengeBucket.get()).thenReturn(JSONUtil.toJsonStr(state));
-        when(redissonClient.<String>getBucket(startsWith("captcha:slider:ticket:ct_slider_"))).thenReturn(ticketBucket);
 
-        Map<String, Object> result = sliderCaptchaService.verifyChallenge(
-                "abc", 180, 520, buildEvents(180), "127.0.0.1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> sliderCaptchaService.verifyChallenge("fast", 180, 520, buildEvents(180), "127.0.0.1"));
+        assertEquals("操作时间异常，请重新验证", ex.getMessage());
+    }
 
-        assertNotNull(result.get("ticket"));
-        assertTrue(String.valueOf(result.get("ticket")).startsWith("ct_slider_"));
-        verify(challengeBucket).delete();
-        verify(ticketBucket).set(anyString(), any());
+    @Test
+    @DisplayName("isSceneEnabledForInit：关闭登录滑块时禁止再用关闭的场景初始化会话")
+    void isSceneEnabledForInit_respectsSceneToggle() {
+        when(authConfigPort.isCaptchaEnabled()).thenReturn(false);
+        when(authConfigPort.isSmsLoginSliderCaptchaEnabled()).thenReturn(false);
+
+        assertFalse(sliderCaptchaService.isSceneEnabledForInit("login"));
+        assertFalse(sliderCaptchaService.isSceneEnabledForInit("sms"));
+        assertTrue(sliderCaptchaService.isSceneEnabledForInit("forgot"));
+        assertTrue(sliderCaptchaService.isSceneEnabledForInit("risk"));
+        assertFalse(sliderCaptchaService.isSceneEnabledForInit("unknown"));
     }
 
     @Test
@@ -149,7 +217,7 @@ class SliderCaptchaServiceTest {
         state.setScene("login");
         state.setClientIp("127.0.0.1");
         state.setFailCount(0);
-        state.setCreatedAt(System.currentTimeMillis());
+        state.setCreatedAt(System.currentTimeMillis() - 600L);
 
         @SuppressWarnings("unchecked")
         RBucket<String> challengeBucket = mock(RBucket.class);
@@ -173,7 +241,7 @@ class SliderCaptchaServiceTest {
         state.setScene("login");
         state.setClientIp("127.0.0.1");
         state.setFailCount(0);
-        state.setCreatedAt(System.currentTimeMillis());
+        state.setCreatedAt(System.currentTimeMillis() - 600L);
 
         @SuppressWarnings("unchecked")
         RBucket<String> challengeBucket = mock(RBucket.class);
@@ -214,6 +282,40 @@ class SliderCaptchaServiceTest {
         assertEquals(52, result.get("pieceSize"));
         assertNull(result.get("targetX"));
         verify(bucket).set(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("createChallenge(risk)：即使登录验证码已关闭，风控挑战场景仍允许签发滑块且票据不可跨场景复用")
+    void createChallenge_riskSceneIndependentOfLoginCaptchaAndScoped() {
+        // 登录验证码开关关闭，但 risk 场景不应受其限制
+        lenient().when(authConfigPort.isCaptchaEnabled()).thenReturn(false);
+        when(authConfigPort.getCaptchaPerIpMinute()).thenReturn(40);
+
+        RAtomicLong counter = mock(RAtomicLong.class);
+        when(counter.incrementAndGet()).thenReturn(1L);
+        when(redissonClient.getAtomicLong(anyString())).thenReturn(counter);
+
+        when(sliderImageRenderer.render(anyInt(), anyInt(), anyInt()))
+                .thenReturn(new SliderImageRenderer.RenderedImage("data:image/jpeg;base64,bg", "data:image/png;base64,piece"));
+
+        @SuppressWarnings("unchecked")
+        RBucket<String> bucket = mock(RBucket.class);
+        when(redissonClient.<String>getBucket(startsWith("captcha:slider:challenge:"))).thenReturn(bucket);
+
+        Map<String, Object> result = sliderCaptchaService.createChallenge("risk", "10.0.0.1");
+        assertNotNull(result.get("token"));
+
+        // risk 场景票据不可被 login 场景消费
+        SliderCaptchaService.TicketState state = new SliderCaptchaService.TicketState();
+        state.setScene("risk");
+        state.setClientIp("10.0.0.1");
+        @SuppressWarnings("unchecked")
+        RBucket<String> ticketBucket = mock(RBucket.class);
+        when(redissonClient.<String>getBucket("captcha:slider:ticket:ct_slider_risk")).thenReturn(ticketBucket);
+        when(ticketBucket.getAndDelete()).thenReturn(JSONUtil.toJsonStr(state));
+
+        assertEquals("安全验证已失效，请重新验证",
+                sliderCaptchaService.verifyAndConsume("ct_slider_risk", null, "login", "10.0.0.1"));
     }
 
     private List<SliderTrackEventVO> buildEvents(int endX) {

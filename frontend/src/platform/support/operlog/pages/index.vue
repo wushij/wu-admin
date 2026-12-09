@@ -115,7 +115,7 @@
     </el-card>
 
     <el-dialog v-model="detailVisible" title="日志详情" width="760px" destroy-on-close>
-      <el-descriptions :column="2" border>
+      <el-descriptions :column="2" border label-width="110px" class="operlog-detail-descriptions">
         <el-descriptions-item label="模块名称">{{ detail.title }}</el-descriptions-item>
         <el-descriptions-item label="业务类型">{{ businessTypeLabel(detail.businessType) }}</el-descriptions-item>
         <el-descriptions-item label="请求方式">{{ detail.requestMethod }}</el-descriptions-item>
@@ -202,24 +202,55 @@ function businessTypeLabel(type: number | undefined) {
   return businessTypeMap[type] ?? '其他'
 }
 
+/** 历史日志里后端写入的枚举型动作，转成中文摘要展示 */
+const ACTION_LABELS: Record<string, string> = {
+  APPROVE: '审批通过',
+  REJECT: '审批驳回',
+  ARCHIVE: '归档审批单',
+}
+
+/** 纯大写英文枚举不能直接当摘要，否则会露出 APPROVE / REJECT 这类内部值 */
+const ENUM_ACTION_PATTERN = /^[A-Z][A-Z0-9_]*$/
+
+/** 标题本身已带动作语义时不再拼业务类型，避免「新增用户注册」这类语序 */
+const ACTION_TITLE_PATTERN = /(注册|登录|登出|退出|导出|导入|上传|下载|清空|审批|归档|授权|分配|重置|刷新)$/
+
+function normalizeAction(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  // 历史日志可能残留「#主键」或空引号，统一去掉：摘要只保留业务动作，不展示无意义的主键数字
+  const action = raw.trim().replace(/「#\d+」/g, '').replace(/「」/g, '')
+  if (!action) return ''
+  if (!ENUM_ACTION_PATTERN.test(action)) return action
+  return ACTION_LABELS[action] ?? ''
+}
+
+/** 纯数字参数通常只是主键，不作为摘要名称展示 */
+function plainParamName(value: unknown): string {
+  const text = String(value).trim()
+  return /^\d+$/.test(text) ? '' : text
+}
+
 function extractSummary(row: Partial<OperLogVO>, emptyFallback: string) {
   const cleanTitle = (t: string | undefined) => (t ? (t.endsWith('管理') ? t.slice(0, -2) : t) : '')
   const t = cleanTitle(row.title)
+  const typeLabel = row.businessType === 0 ? '' : businessTypeLabel(row.businessType)
+  const titlePrefix = t && ACTION_TITLE_PATTERN.test(t) ? '' : typeLabel
   if (!row.operParam) {
-    if (t) {
-      const typeLabel = row.businessType === 0 ? '' : businessTypeLabel(row.businessType)
-      return `${typeLabel}${t}`
-    }
+    if (t) return `${titlePrefix}${t}`
     return emptyFallback
   }
   try {
     const obj = JSON.parse(row.operParam)
     let name = ''
     if (obj && typeof obj === 'object') {
-      if (obj.action) return String(obj.action)
+      if (obj.action) {
+        const action = normalizeAction(obj.action)
+        if (action) return action
+      }
       const params = obj.params || obj
       if (Array.isArray(params)) {
-        name = 'ID: ' + params.join(', ')
+        // 批量操作不展示一串主键，摘要保留动作本身即可
+        name = ''
       } else if (params && typeof params === 'object') {
         name =
           params.username ||
@@ -229,22 +260,25 @@ function extractSummary(row: Partial<OperLogVO>, emptyFallback: string) {
           params.title ||
           params.groupName ||
           params.dictType ||
-          params.id ||
+          params.jobName ||
+          params.roleName ||
+          params.postName ||
+          params.menuName ||
+          params.deptName ||
+          params.realName ||
+          params.fileName ||
+          params.originalName ||
           ''
         if (typeof name === 'object') name = ''
       } else if (params != null && typeof params !== 'function') {
-        name = String(params)
+        name = plainParamName(params)
       }
     } else if (obj != null && typeof obj !== 'function') {
-      name = String(obj)
+      name = plainParamName(obj)
     }
-    const typeLabel = row.businessType === 0 ? '' : businessTypeLabel(row.businessType)
-    if (t) return `${typeLabel}${t}${name ? `「${name}」` : ''}`
+    if (t) return `${titlePrefix}${t}${name ? `「${name}」` : ''}`
   } catch {}
-  if (t) {
-    const typeLabel = row.businessType === 0 ? '' : businessTypeLabel(row.businessType)
-    return `${typeLabel}${t}`
-  }
+  if (t) return `${titlePrefix}${t}`
   return emptyFallback
 }
 
@@ -377,5 +411,22 @@ onMounted(() => loadData())
 
 .error-text {
   color: var(--color-danger);
+}
+
+.operlog-detail-descriptions {
+  :deep(.el-descriptions__table) {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  :deep(.el-descriptions__label.is-bordered-label) {
+    width: 110px;
+    white-space: nowrap;
+  }
+
+  :deep(.el-descriptions__content) {
+    word-break: break-all;
+    overflow-wrap: anywhere;
+  }
 }
 </style>

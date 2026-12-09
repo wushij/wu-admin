@@ -2,7 +2,6 @@ import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import { openAlertDialog } from '@/shared/ui/feedback/useAlertDialog'
-import { showSnackbar } from '@/shared/ui/feedback/useSnackbar'
 import { listDictType } from '@/platform/iam'
 import {
   dbTableList,
@@ -11,7 +10,6 @@ import {
   getGenTable,
   updateGenTable,
   deleteGenTable,
-  restoreGenTable,
   previewGenCode,
   previewGenerateFiles,
   generateToProject,
@@ -150,15 +148,15 @@ export function useGenPage() {
   }
 
   async function handleDelete(row: GenTable) {
-    await deleteGenTable([row.id!])
-    loadData()
-    showSnackbar({
-      message: `已将表「${row.tableName}」配置移至回收站`,
-      variant: 'info',
-      actionLabel: '撤销',
-      onAction: async () => {
-        await restoreGenTable(row.id!)
-        ElMessage.success(`已恢复表「${row.tableName}」配置`)
+    await openAlertDialog({
+      title: '删除代码生成配置',
+      targetName: `表「${row.tableName}」配置`,
+      message: '删除后表配置与字段配置将被物理清除且无法恢复；如需再次使用，请重新导入该表。',
+      severity: 'danger',
+      confirmText: '确认删除',
+      onConfirm: async () => {
+        await deleteGenTable([row.id!])
+        ElMessage.success(`已删除表「${row.tableName}」配置`)
         loadData()
       },
     })
@@ -170,7 +168,7 @@ export function useGenPage() {
     await openAlertDialog({
       title: '批量删除代码生成配置',
       targetName: `选中的 ${count} 张表配置`,
-      message: '删除后这些表配置将移入回收站，可在回收中心恢复。',
+      message: '删除后表配置与字段配置将被物理清除且无法恢复；如需再次使用，请重新导入这些表。',
       severity: 'danger',
       confirmText: `确认删除 (${count})`,
       onConfirm: async () => {

@@ -11,8 +11,16 @@
         <DictTag :label="formatEventTypeName(event.eventType)" :effect="eventTypeTone(event.eventType)" />
       </view>
       <view class="detail-row">
+        <text class="detail-label">风险主体</text>
+        <text class="detail-value">{{ principalText(event) }}</text>
+      </view>
+      <view class="detail-row">
         <text class="detail-label">客户端 IP</text>
         <text class="detail-value">{{ event.ipaddr }}</text>
+      </view>
+      <view class="detail-row">
+        <text class="detail-label">处置动作</text>
+        <DictTag :label="formatAction(event.action)" :effect="actionTone(event.action)" />
       </view>
       <view class="detail-row">
         <text class="detail-label">请求端点</text>
@@ -57,6 +65,7 @@ import AppBottomSheet from '@/shared/ui/feedback/AppBottomSheet.vue'
 import { DictTag } from '@/platform/iam'
 import { formatDateTime } from '@/shared/utils/format'
 import type { SecurityEventVO } from '@/platform/security/types'
+import { formatAction, actionTone } from '@/platform/security/pages/utils/display'
 
 defineProps<{
   visible: boolean
@@ -72,6 +81,16 @@ const emit = defineEmits<{
   block: []
   delete: []
 }>()
+
+/** 账号主体优先展示后端回填的用户名，缺失时回退到 user:{id} 原始标识 */
+function principalText(event: SecurityEventVO | null): string {
+  if (!event) return '—'
+  const account = (event.username || event.nickname || '').trim()
+  if (event.principal?.startsWith('user:') && account) {
+    return `${account}（${event.principal}）`
+  }
+  return event.principal || event.ipaddr || '—'
+}
 </script>
 
 <style lang="scss" scoped>

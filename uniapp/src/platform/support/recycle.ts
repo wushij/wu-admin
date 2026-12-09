@@ -1,12 +1,5 @@
 import type { RecycleContributor } from '@/shared/contracts/recycle'
-import {
-  getRecycleJobPage,
-  restoreJob,
-  deleteJobPermanent,
-  getRecycleJobLogPage,
-  restoreJobLog,
-  deleteJobLogPermanent,
-} from '@/shared/support/job/api'
+import { getRecycleJobPage, restoreJob, deleteJobPermanent } from '@/shared/support/job/api'
 import { getRecycleFilePage, restoreFile, deleteFilePermanent } from '@/shared/support/file/api'
 
 export const supportRecycleContributors: RecycleContributor[] = [
@@ -31,30 +24,6 @@ export const supportRecycleContributors: RecycleContributor[] = [
     fetchPage: (p) => getRecycleJobPage(p as never) as never,
     restore: restoreJob,
     deletePermanent: deleteJobPermanent,
-  },
-  {
-    key: 'jobLog',
-    label: '调度日志',
-    theme: 'job',
-    icon: 'records-o',
-    listPerm: 'monitor:job:delete',
-    deletePerm: 'monitor:job:delete',
-    titleField: 'jobName',
-    subField: 'jobGroup',
-    subFieldLabel: '任务组',
-    hint: '清空调度日志后会进入此处，恢复后可在定时任务日志中重新查看。',
-    searchFields: [{ key: 'jobName', label: '任务名', placeholder: '请输入任务名称' }],
-    detailFields: [
-      { prop: 'id', label: 'ID' },
-      { prop: 'jobName', label: '任务名称' },
-      { prop: 'jobGroup', label: '任务组' },
-      { prop: 'startTime', label: '开始时间', format: 'datetime' },
-      { prop: 'durationMs', label: '耗时(ms)' },
-      { prop: 'updateTime', label: '删除时间', format: 'datetime' },
-    ],
-    fetchPage: (p) => getRecycleJobLogPage(p as never) as never,
-    restore: restoreJobLog,
-    deletePermanent: deleteJobLogPermanent,
   },
   {
     key: 'file',

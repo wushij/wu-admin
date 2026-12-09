@@ -198,17 +198,9 @@ public class StorageFileController {
     }
 
     /**
-     * 依次询问业务模块的归属校验器；没有任何校验器负责该前缀时保持原有“登录即可读”的行为。
+     * 依次询问业务模块的归属校验器；没有任何校验器负责该前缀时按 Fail-Closed 拒绝访问。
      */
     private boolean canReadPrivateObject(String bucket, String objectName) {
-        if (accessGuards == null || accessGuards.isEmpty()) {
-            return true;
-        }
-        for (StorageObjectAccessGuard guard : accessGuards) {
-            if (guard != null && guard.supports(objectName)) {
-                return guard.canRead(bucket, objectName);
-            }
-        }
-        return true;
+        return StorageObjectAccessGuard.allowPrivateRead(accessGuards, bucket, objectName);
     }
 }

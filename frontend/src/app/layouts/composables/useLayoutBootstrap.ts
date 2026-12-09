@@ -17,7 +17,8 @@ export function useLayoutBootstrap(options: {
     options.initTheme()
 
     try {
-      await userStore.getUserInfo()
+      // 登录成功或路由守卫已拉取过用户信息与菜单时直接复用，避免重复 /auth/info
+      await userStore.ensureUserLoaded()
     } catch (error) {
       console.error('获取用户信息失败', error)
     }

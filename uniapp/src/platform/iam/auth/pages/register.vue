@@ -59,7 +59,6 @@
 <script setup lang="ts">
 import { reactive, ref, onMounted, onUnmounted } from 'vue'
 import { register, getCaptcha } from '@/platform/iam/auth/api'
-import { getConfig } from '@/shared/site/api'
 import { useAppStore } from '@/shared/site/app.store'
 import { sliderVerifyToRequest } from '@/platform/iam/shared/slider-captcha'
 import type { SliderVerifyPayload } from '@/platform/iam/shared/slider-captcha'
@@ -76,6 +75,7 @@ import { toCaptchaDataUrl } from '@/platform/iam/auth/utils/captcha'
 import { navigateToLogin } from '@/platform/iam/auth/utils/auth-route'
 import { useH5PageHead } from '@/shared/site/h5-head/useH5PageHead'
 import { encryptSm2 } from '@/shared/security/crypto'
+import { toastLocalError } from '@/shared/http/error'
 
 useH5PageHead('注册')
 
@@ -102,11 +102,12 @@ const form = reactive({
 })
 
 async function loadConfig() {
-  await appStore.loadPublicConfig()
   try {
-    const res = await getConfig()
-    captchaEnabled.value = res.data?.register?.captchaEnabled !== false
-    captchaType.value = res.data?.register?.captchaType === 'slider' ? 'slider' : 'image'
+    // 复用 app store 已加载的公开配置，避免注册页再发一次 /auth/config
+    await appStore.ensurePublicConfigLoaded()
+    const registerConfig = appStore.publicConfig?.register
+    captchaEnabled.value = registerConfig?.captchaEnabled !== false
+    captchaType.value = registerConfig?.captchaType === 'slider' ? 'slider' : 'image'
   } catch {
     /* ignore */
   }
@@ -183,6 +184,8 @@ async function doRegister(sliderCaptcha?: { uuid: string; code: string }) {
     }
   } catch (e) {
     console.error(e)
+    // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+    toastLocalError(e)
     await refreshCaptcha()
   } finally {
     loading.value = false

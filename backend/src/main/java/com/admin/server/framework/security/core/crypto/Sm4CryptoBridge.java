@@ -106,11 +106,14 @@ public class Sm4CryptoBridge {
     /**
      * 解密字段值。
      *
-     * <p>非密文（历史明文）原样返回；密文解密失败时返回原值并记录错误日志，
-     * 避免单个字段损坏导致整条业务记录无法读取。</p>
+     * <p>非密文（历史明文）原样返回；密文解密失败时返回 {@code null} 并记录错误日志。
+     * 不能返回密文原值：业务层会把 {@code SM4GCM:v1:...} 当成手机号去显示、去发短信，
+     * 密文本身也不应出现在接口响应里。返回空值让「这个字段不可用」显式暴露出来，
+     * 同时不会因为单个字段损坏导致整条业务记录无法读取
+     * （MyBatis-Plus 默认的更新策略会忽略 null 字段，不会把空值写回覆盖密文）。</p>
      *
      * @param storedValue 数据库中读到的值
-     * @return 明文；或原值
+     * @return 明文；解密失败返回 {@code null}
      */
     public static String decrypt(String storedValue) {
         if (storedValue == null || storedValue.isEmpty()) {
@@ -121,8 +124,8 @@ public class Sm4CryptoBridge {
             return storedValue;
         }
         if (properties == null) {
-            log.warn("[国密字段加密] 桥接未初始化，返回原始值");
-            return storedValue;
+            log.error("[国密字段加密] 桥接未初始化，无法解密字段，已按 Fail-Closed 返回空值");
+            return null;
         }
 
         String remainder = storedValue.substring(CIPHER_PREFIX.length());
@@ -141,33 +144,48 @@ public class Sm4CryptoBridge {
             }
         }
         if (payload.isEmpty()) {
-            return storedValue;
+            log.error("[国密字段加密] 密文缺少载荷，已按 Fail-Closed 返回空值");
+            return null;
         }
 
-        // 候选密钥：内嵌版本对应的密钥在前，静态历史密钥在后
-        Set<String> candidates = new LinkedHashSet<>();
-        if (embeddedVersion != null) {
-            candidates.addAll(instance.resolveKeyCandidates(embeddedVersion));
-        } else {
-            candidates.addAll(instance.resolveKeyCandidates(instance.resolveActiveVersion()));
-        }
-        candidates.addAll(properties.resolvePreviousDbStorageKeys16());
-
+        int version = embeddedVersion != null ? embeddedVersion : instance.resolveActiveVersion();
         Exception last = null;
+
+        // 首选密钥：密文内嵌版本对应的密钥。密钥材料有本地缓存，正常路径不会产生数据库查询。
+        String primary = instance.resolveKey(version);
+        if (primary != null && !primary.isBlank()) {
+            try {
+                return Sm4GcmUtil.decryptFromBase64(Sm4GcmUtil.resolveKeyBytes(primary), payload);
+            } catch (Exception e) {
+                // GCM 认证失败说明密钥不匹配，继续尝试其它候选
+                last = e;
+            }
+        }
+
+        // 若密文明确声明了版本号且该版本已被吊销，必须立即短路拒绝：
+        // 绝不允许回退到候选列表或配置文件的 previous-keys，避免通过静态旧密钥绕过吊销控制。
+        if (embeddedVersion != null && instance.isVersionRevoked(embeddedVersion)) {
+            log.warn("[国密字段加密] 密文引用的密钥版本 v{} 已被吊销，按 Fail-Closed 拒绝解密", embeddedVersion);
+            return null;
+        }
+
+        // 兜底：只在首选密钥解不开且版本未被吊销时才加载候选列表（轮换过渡期，或密文来自更早的版本）
+        Set<String> candidates = new LinkedHashSet<>();
+        candidates.addAll(instance.resolveKeyCandidates(version));
+        candidates.addAll(properties.resolvePreviousDbStorageKeys16());
         for (String key16 : candidates) {
-            if (key16 == null || key16.isBlank()) {
+            if (key16 == null || key16.isBlank() || key16.equals(primary)) {
                 continue;
             }
             try {
                 return Sm4GcmUtil.decryptFromBase64(Sm4GcmUtil.resolveKeyBytes(key16), payload);
             } catch (Exception e) {
-                // GCM 认证失败说明密钥不匹配，继续尝试下一把候选密钥
                 last = e;
             }
         }
-        log.error("[国密字段加密] 所有候选密钥解密失败，返回原始密文以防业务中断 [msg={}]",
+        log.error("[国密字段加密] 所有候选密钥解密失败，已按 Fail-Closed 返回空值，避免把密文当明文使用 [msg={}]",
                 last != null ? last.getMessage() : "无可用密钥");
-        return storedValue;
+        return null;
     }
 
     /**
@@ -209,5 +227,17 @@ public class Sm4CryptoBridge {
             }
         }
         return List.of(properties.resolveDbStorageKey16());
+    }
+
+    /** 判断指定版本密钥是否已被吊销 */
+    private boolean isVersionRevoked(int version) {
+        if (keyQueryService != null) {
+            try {
+                return keyQueryService.isKeyRevoked(SecurityKeyProvider.ALIAS_DB_STORAGE, version);
+            } catch (Exception e) {
+                log.debug("[国密字段加密] 检查版本 v{} 吊销状态失败: {}", version, e.getMessage());
+            }
+        }
+        return false;
     }
 }

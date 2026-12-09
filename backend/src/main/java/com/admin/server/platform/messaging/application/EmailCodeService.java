@@ -2,8 +2,8 @@ package com.admin.server.platform.messaging.application;
 import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.date.DateUtil;
-import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
+import com.admin.server.framework.security.core.util.SecureRandomUtil;
 import com.admin.server.platform.config.api.MessagingConfigPort;
 import jakarta.annotation.Resource;
 import jakarta.mail.internet.InternetAddress;
@@ -75,7 +75,7 @@ public class EmailCodeService {
         // 验证码配置
         int codeLen = messagingConfigPort.getEmailCodeLength();
         int expireMin = messagingConfigPort.getEmailCodeExpireMinutes();
-        String code = RandomUtil.randomNumbers(codeLen);
+        String code = SecureRandomUtil.randomDigits(codeLen);
 
         // 存储验证码
         RBucket<String> codeBucket = redissonClient.getBucket(EMAIL_CODE_KEY + email);

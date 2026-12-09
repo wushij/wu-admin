@@ -56,12 +56,15 @@ vi.mock('@/platform/iam/auth/api', () => ({
 }))
 
 import { markErrorToastShown } from '@/shared/http/axiosError'
+import { setSecurityConfig } from '@/shared/security/security-config'
 import { useLoginForm } from '@/platform/iam/auth/composables/useLoginForm'
 
 describe('useLoginForm 登录提交按钮状态机', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.useFakeTimers()
+    // 本用例只验证按钮状态机：关闭口令加密，避免依赖公钥下发时序
+    setSecurityConfig({ sm2EncryptEnabled: false, sm2PublicKey: undefined })
     mockCurrentRoute.value = { path: '/login' }
     mockSuccess.mockClear()
     mockError.mockClear()

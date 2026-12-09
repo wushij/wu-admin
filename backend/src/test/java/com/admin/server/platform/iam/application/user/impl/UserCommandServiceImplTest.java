@@ -64,6 +64,8 @@ class UserCommandServiceImplTest extends MybatisLambdaTestBase {
     @Mock
     private RoleMapper roleMapper;
     @Mock
+    private com.admin.server.platform.iam.infrastructure.persistence.mapper.PostMapper postMapper;
+    @Mock
     private com.admin.server.framework.security.core.crypto.BlindIndexService blindIndexService;
 
     @InjectMocks

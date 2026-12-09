@@ -18,9 +18,7 @@ export interface RecycleSummary {
   dictData: number
   announce: number
   job: number
-  jobLog: number
   file: number
-  gen: number
   total: number
 }
 
@@ -50,9 +48,7 @@ export type RecycleAccent =
   | 'dictData'
   | 'announce'
   | 'job'
-  | 'jobLog'
   | 'file'
-  | 'gen'
 
 /**
  * 回收站资源贡献者（SPI）。

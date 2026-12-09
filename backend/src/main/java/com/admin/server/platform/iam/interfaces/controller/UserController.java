@@ -8,6 +8,7 @@ import com.admin.server.common.core.PageParam;
 import com.admin.server.common.core.PageResult;
 import com.admin.server.common.util.BeanMappingUtils;
 import com.admin.server.platform.iam.interfaces.vo.AssignRoleReqVO;
+import com.admin.server.platform.iam.interfaces.vo.ResetUserPasswordReqVO;
 import com.admin.server.platform.iam.interfaces.vo.UserCreateReqVO;
 import com.admin.server.platform.iam.interfaces.vo.UserRespVO;
 import com.admin.server.platform.iam.interfaces.vo.UserUpdateReqVO;
@@ -102,6 +103,7 @@ public class UserController {
         return CommonResult.success(BeanMappingUtils.copyPageProperties(page, UserRespVO.class));
     }
 
+    @Log(title = "用户管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复用户")
     @PutMapping("/restore")
     @RequirePermission(value = "system:user:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
@@ -110,6 +112,7 @@ public class UserController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "用户管理", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除用户")
     @DeleteMapping("/delete-permanent")
     @RequirePermission(value = "system:user:delete", type = RequirePermission.Type.RECYCLE_DELETE)
@@ -125,6 +128,7 @@ public class UserController {
         return CommonResult.success(userQueryService.getRoleIds(userId));
     }
 
+    @Log(title = "用户管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "分配用户角色")
     @PostMapping("/assign-role")
     @RequirePermission("system:user:update")
@@ -133,6 +137,7 @@ public class UserController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "用户管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "更新用户状态")
     @PutMapping("/update-status")
     @RequirePermission("system:user:update")
@@ -145,8 +150,8 @@ public class UserController {
     @Log(title = "用户管理", businessType = Log.BusinessType.UPDATE, isSaveRequestData = false, isSaveResponseData = false)
     @PutMapping("/reset-password")
     @RequirePermission("system:user:update")
-    public CommonResult<Boolean> resetPassword(@RequestParam Long id, @RequestParam String password) {
-        userCommandService.resetPassword(id, password);
+    public CommonResult<Boolean> resetPassword(@Validated @RequestBody ResetUserPasswordReqVO reqVO) {
+        userCommandService.resetPassword(reqVO.getId(), reqVO.getPassword());
         return CommonResult.success(true);
     }
 
@@ -159,6 +164,7 @@ public class UserController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "用户管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "踢用户下线")
     @DeleteMapping("/kick-out")
     @RequirePermission("system:user:update")

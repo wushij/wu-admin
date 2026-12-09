@@ -47,6 +47,16 @@ public class OperLogContext {
         return Boolean.TRUE.equals(SKIP_LOG.get());
     }
 
+    /**
+     * 操作摘要里展示的业务对象名称。
+     *
+     * <p>名称为空时返回空串，不再回退成 {@code #主键}：操作日志面向运营阅读，
+     * 一串主键数字没有业务含义，摘要只保留动作本身更清晰。</p>
+     */
+    public static String displayName(String name, Object fallbackId) {
+        return name == null || name.isBlank() ? "" : name;
+    }
+
     public static void clear() {
         TITLE.remove();
         ACTION.remove();

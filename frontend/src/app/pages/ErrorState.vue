@@ -6,7 +6,8 @@
       <p class="error-desc">{{ desc }}</p>
       <div class="error-actions">
         <el-button @click="goBack">返回上一页</el-button>
-        <el-button type="primary" @click="goHome">回到工作台</el-button>
+        <el-button v-if="retryable" type="primary" @click="retryTarget">重新加载</el-button>
+        <el-button v-else type="primary" @click="goHome">回到工作台</el-button>
       </div>
     </div>
   </div>
@@ -14,17 +15,31 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useTextScramble } from '@/shared/ui/motion/useMotion'
 
 const props = defineProps<{
   code: string
   title: string
   desc: string
+  retryable?: boolean
 }>()
 
+const route = useRoute()
 const router = useRouter()
 const { displayText: scrambledCode } = useTextScramble(computed(() => props.code), 400)
+
+function resolveSafeRedirect(): string {
+  const raw = Array.isArray(route.query.redirect) ? route.query.redirect[0] : route.query.redirect
+  if (typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')) {
+    return raw
+  }
+  return '/dashboard'
+}
+
+function retryTarget() {
+  router.replace(resolveSafeRedirect())
+}
 
 function goBack() {
   if (window.history.length > 1) {

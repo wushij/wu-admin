@@ -21,8 +21,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>为什么要本地短缓存：</b>MyBatis TypeHandler 在参数绑定阶段执行，
  * 此时数据库连接已被当前 SQL 占用；如果每次绑定都再发起一次查询去取密钥，
- * 会在连接池上产生自等待。因此这里对「活跃版本号」做 3 秒本地缓存，
- * 而密钥材料本身按版本缓存，轮换后通过 {@link #evictCache()} 主动失效。</p>
+ * 会在连接池上产生自等待。因此这里对「活跃版本号」与「密钥材料」都做 3 秒本地缓存。
+ * 缓存必须带过期时间而不能永久有效：密钥被吊销或轮换后，任何节点都要能在数秒内
+ * 感知到变化，而不能依赖某个节点主动调用 {@link #evictCache()}。</p>
  */
 @Slf4j
 @Service
@@ -37,15 +38,28 @@ public class SecurityKeyQueryService implements SecurityKeyProvider {
     /** 活跃版本号缓存有效期：3 秒，兼顾轮换及时性与连接池压力 */
     private static final long VERSION_CACHE_TTL_MS = 3_000L;
 
+    /** 密钥状态：已吊销。吊销后即使仍有密文引用该版本，也不得再用它解密 */
+    private static final String STATUS_REVOKED = "REVOKED";
+
     private final SecurityKeyVersionMapper securityKeyVersionMapper;
     private final SecurityCryptoProperties securityCryptoProperties;
 
     /** 别名 → 活跃版本号缓存 */
     private final ConcurrentHashMap<String, CachedVersion> activeVersionCache = new ConcurrentHashMap<>();
-    /** 别名 + 版本 → 明文密钥缓存 */
-    private final ConcurrentHashMap<String, String> keyMaterialCache = new ConcurrentHashMap<>();
+    /** 别名 + 版本 → 明文密钥缓存（带 TTL：吊销与轮换必须在数秒内生效） */
+    private final ConcurrentHashMap<String, CachedKeyMaterial> keyMaterialCache = new ConcurrentHashMap<>();
+    /** 别名 → 全部可用版本密钥缓存（避免每个加密字段解密都查一次密钥表） */
+    private final ConcurrentHashMap<String, CachedUsableKeys> usableKeysCache = new ConcurrentHashMap<>();
 
     private record CachedVersion(int version, long expireAt) {}
+
+    /** 已解密的单版本密钥，带过期时间 */
+    private record CachedKeyMaterial(String keyMaterial, long expireAt) {}
+
+    /** 已解密的可用版本密钥 */
+    private record UsableKey(int version, String keyMaterial) {}
+
+    private record CachedUsableKeys(List<UsableKey> keys, long expireAt) {}
 
     /**
      * 解析指定版本的 16 字节密钥字符串。
@@ -60,26 +74,39 @@ public class SecurityKeyQueryService implements SecurityKeyProvider {
      */
     public String resolveDataKey16(String alias, int version) {
         String cacheKey = alias + "#" + version;
-        String cached = keyMaterialCache.get(cacheKey);
-        if (cached != null) {
-            return cached;
+        long now = System.currentTimeMillis();
+        CachedKeyMaterial cached = keyMaterialCache.get(cacheKey);
+        if (cached != null && cached.expireAt() > now) {
+            return cached.keyMaterial();
         }
 
         String resolved = null;
+        boolean dbFailed = false;
         try {
             SecurityKeyVersionDO record = securityKeyVersionMapper.selectByAliasAndVersion(alias, version);
+            // 吊销判定必须放在最前面：即使该记录的密钥材料已被清空，
+            // 也不能让流程落进下面的「回退静态密钥」分支，否则吊销形同虚设
+            if (record != null && STATUS_REVOKED.equalsIgnoreCase(record.getStatus())) {
+                log.warn("[国密密钥] 版本 v{} 已被吊销，拒绝使用 [alias={}]", version, alias);
+                keyMaterialCache.remove(cacheKey);
+                return null;
+            }
             if (record != null && record.getKeyMaterial() != null && !record.getKeyMaterial().isBlank()) {
                 resolved = decryptKeyMaterial(record.getKeyMaterial());
             }
         } catch (Exception e) {
-            log.warn("[国密密钥] 读取版本化密钥失败，回退静态密钥 [alias={}, v={}, reason={}]",
+            dbFailed = true;
+            log.warn("[国密密钥] 读取版本化密钥失败，本次临时回退静态密钥且不写缓存 [alias={}, v={}, reason={}]",
                     alias, version, e.getMessage());
         }
 
         if (resolved == null || resolved.isEmpty()) {
             resolved = staticFallbackKey(alias);
         }
-        keyMaterialCache.put(cacheKey, resolved);
+        // 仅在查库成功时写入短期缓存，防止 DB 瞬断期间将静态回退值固化缓存并绕过版本吊销态
+        if (!dbFailed) {
+            keyMaterialCache.put(cacheKey, new CachedKeyMaterial(resolved, now + VERSION_CACHE_TTL_MS));
+        }
         return resolved;
     }
 
@@ -136,28 +163,80 @@ public class SecurityKeyQueryService implements SecurityKeyProvider {
      * 的历史版本，最后补充配置文件里的历史密钥（兼容尚未落表的部署）。</p>
      */
     @Override
+    public boolean isKeyRevoked(String alias, int version) {
+        try {
+            SecurityKeyVersionDO record = securityKeyVersionMapper.selectByAliasAndVersion(alias, version);
+            if (record != null && STATUS_REVOKED.equalsIgnoreCase(record.getStatus())) {
+                keyMaterialCache.remove(alias + "#" + version);
+                return true;
+            }
+        } catch (Exception e) {
+            log.warn("[国密密钥] 检查密钥吊销状态失败，按未吊销处理 [alias={}, v={}, reason={}]",
+                    alias, version, e.getMessage());
+        }
+        return false;
+    }
+
+    @Override
     public List<String> resolveDataKeyCandidates(String alias, int version) {
+        if (isKeyRevoked(alias, version)) {
+            log.warn("[国密密钥] 版本 v{} 已被吊销，拒绝返回任何候选密钥 [alias={}]", version, alias);
+            return List.of();
+        }
         List<String> candidates = new ArrayList<>();
         String primary = resolveDataKey16(alias, version);
         if (primary != null && !primary.isEmpty()) {
             candidates.add(primary);
         }
         // 数据库中的全部可用版本（ACTIVE + DEPRECATED），按版本号倒序
+        for (UsableKey usableKey : loadUsableKeys(alias)) {
+            if (usableKey.version() == version) {
+                // 已在首位，避免重复解密
+                continue;
+            }
+            if (!candidates.contains(usableKey.keyMaterial())) {
+                candidates.add(usableKey.keyMaterial());
+            }
+        }
+        for (String previous : staticPreviousKeys(alias)) {
+            if (!candidates.contains(previous)) {
+                candidates.add(previous);
+            }
+        }
+        return candidates;
+    }
+
+    /**
+     * 加载别名下全部可用版本的密钥（ACTIVE + DEPRECATED），带本地短缓存。
+     *
+     * <p><b>为什么必须缓存：</b>字段解密发生在 MyBatis 结果集映射阶段，此时数据库连接
+     * 已被当前查询占用；若每条记录、每个加密字段都再查一次密钥表，会在连接池上形成自等待。
+     * 缓存期与活跃版本号一致（3 秒），轮换后最多 3 秒内新旧密钥并存，
+     * 而候选列表本来就要求新旧并存，不影响正确性。</p>
+     *
+     * <p>查询失败时不写缓存：否则数据库短暂不可用会让整个缓存期内都只剩静态密钥。</p>
+     */
+    private List<UsableKey> loadUsableKeys(String alias) {
+        long now = System.currentTimeMillis();
+        CachedUsableKeys cached = usableKeysCache.get(alias);
+        if (cached != null && cached.expireAt() > now) {
+            return cached.keys();
+        }
+        List<UsableKey> keys = new ArrayList<>();
+        boolean loaded = false;
         try {
             List<SecurityKeyVersionDO> usable = securityKeyVersionMapper.selectUsableByAlias(alias);
+            loaded = true;
             if (usable != null) {
                 for (SecurityKeyVersionDO record : usable) {
-                    if (record == null || record.getKeyMaterial() == null || record.getKeyMaterial().isBlank()) {
-                        continue;
-                    }
-                    if (record.getKeyVersion() != null && record.getKeyVersion() == version) {
-                        // 已在首位，避免重复解密
+                    if (record == null || record.getKeyMaterial() == null || record.getKeyMaterial().isBlank()
+                            || record.getKeyVersion() == null) {
                         continue;
                     }
                     try {
                         String key = decryptKeyMaterial(record.getKeyMaterial());
-                        if (key != null && !key.isEmpty() && !candidates.contains(key)) {
-                            candidates.add(key);
+                        if (key != null && !key.isEmpty()) {
+                            keys.add(new UsableKey(record.getKeyVersion(), key));
                         }
                     } catch (Exception e) {
                         log.warn("[国密密钥] 历史版本密钥解密失败，已跳过 [alias={}, v={}, reason={}]",
@@ -169,12 +248,11 @@ public class SecurityKeyQueryService implements SecurityKeyProvider {
             log.warn("[国密密钥] 读取历史版本密钥列表失败，仅使用当前与静态历史密钥 [alias={}, reason={}]",
                     alias, e.getMessage());
         }
-        for (String previous : staticPreviousKeys(alias)) {
-            if (!candidates.contains(previous)) {
-                candidates.add(previous);
-            }
+        List<UsableKey> snapshot = List.copyOf(keys);
+        if (loaded) {
+            usableKeysCache.put(alias, new CachedUsableKeys(snapshot, now + VERSION_CACHE_TTL_MS));
         }
-        return candidates;
+        return snapshot;
     }
 
     /**
@@ -183,17 +261,34 @@ public class SecurityKeyQueryService implements SecurityKeyProvider {
     public void evictCache() {
         activeVersionCache.clear();
         keyMaterialCache.clear();
+        usableKeysCache.clear();
     }
 
     /**
      * 解密数据库中的密钥材料。
      *
-     * <p>密钥材料本身也用 SM4-GCM 加密存储，平台主密钥取自配置文件；
-     * 这样即使数据库被整体拖走，攻击者仍需另外拿到配置文件才能还原数据密钥。</p>
+     * <p>密钥材料本身也用 SM4-GCM 加密存储，优先使用独立平台主密钥 {@code master-kek} 解封，
+     * 同时兼容存量由 {@code db-storage-key} 封装的密钥材料；这样即使数据库被整体拖走，
+     * 攻击者仍需另外拿到配置文件才能还原数据密钥。</p>
      */
     private String decryptKeyMaterial(String cipherText) throws Exception {
-        String platformKey = securityCryptoProperties.resolveDbStorageKey16();
-        return Sm4GcmUtil.decryptFromBase64(platformKey, cipherText);
+        List<String> candidates = securityCryptoProperties.resolveMasterKekCandidates16();
+        if (candidates == null || candidates.isEmpty()) {
+            String platformKey = securityCryptoProperties.resolveMasterKek16();
+            if (platformKey == null || platformKey.isBlank()) {
+                platformKey = securityCryptoProperties.resolveDbStorageKey16();
+            }
+            return Sm4GcmUtil.decryptFromBase64(platformKey, cipherText);
+        }
+        Exception lastError = null;
+        for (String kek : candidates) {
+            try {
+                return Sm4GcmUtil.decryptFromBase64(kek, cipherText);
+            } catch (Exception e) {
+                lastError = e;
+            }
+        }
+        throw lastError != null ? lastError : new IllegalStateException("无法解密数据库密钥材料");
     }
 
     /**

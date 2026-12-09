@@ -191,6 +191,7 @@ public class SysFileController {
         return CommonResult.success(BeanMappingUtils.copyPageProperties(fileService.recyclePage(pageParam, originalName), SysFileVO.class));
     }
 
+    @Log(title = "文件管理", businessType = Log.BusinessType.UPDATE)
     @PutMapping("/restore")
     @RequirePermission(value = "sys:file:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
     @Operation(summary = "恢复文件")
@@ -199,6 +200,7 @@ public class SysFileController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "文件管理", businessType = Log.BusinessType.DELETE)
     @DeleteMapping("/delete-permanent")
     @RequirePermission(value = "sys:file:delete", type = RequirePermission.Type.RECYCLE_DELETE)
     @Operation(summary = "彻底删除文件")

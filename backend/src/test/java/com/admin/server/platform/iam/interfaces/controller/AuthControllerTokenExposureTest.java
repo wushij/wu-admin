@@ -1,14 +1,15 @@
 package com.admin.server.platform.iam.interfaces.controller;
 
 import com.admin.server.framework.security.core.Sm2EnvelopeService;
+import com.admin.server.framework.security.core.service.SessionKeyManager;
 import com.admin.server.framework.security.core.service.VerificationCodeGuard;
+import com.admin.server.framework.websocket.WsTicketService;
 import com.admin.server.platform.config.api.AuthConfigPort;
 import com.admin.server.platform.iam.application.auth.AuthForgotPasswordService;
 import com.admin.server.platform.iam.application.auth.AuthService;
 import com.admin.server.platform.iam.application.auth.SliderCaptchaService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,16 +27,17 @@ class AuthControllerTokenExposureTest {
 
     /**
      * 生产类已改为构造器注入；本用例只验证平台判定，依赖全部以 mock 占位。
-     * 参数顺序：AuthService、AuthForgotPasswordService、AuthConfigPort、StringRedisTemplate、
-     * VerificationCodeGuard、Sm2EnvelopeService、SliderCaptchaService
+     * 参数顺序：AuthService、AuthForgotPasswordService、AuthConfigPort、SessionKeyManager、
+     * VerificationCodeGuard、Sm2EnvelopeService、WsTicketService、SliderCaptchaService
      */
     private final AuthController controller = new AuthController(
             mock(AuthService.class),
             mock(AuthForgotPasswordService.class),
             mock(AuthConfigPort.class),
-            mock(StringRedisTemplate.class),
+            mock(SessionKeyManager.class),
             mock(VerificationCodeGuard.class),
             mock(Sm2EnvelopeService.class),
+            mock(WsTicketService.class),
             mock(SliderCaptchaService.class));
 
     @Test

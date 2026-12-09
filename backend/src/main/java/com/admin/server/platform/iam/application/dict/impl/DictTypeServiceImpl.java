@@ -105,6 +105,7 @@ public class DictTypeServiceImpl extends ServiceImpl<DictTypeMapper, DictTypeDO>
         if (row == null) {
             throw new BusinessException(404, "字典类型不存在");
         }
+        OperLogContext.setAction("删除字典类型「" + OperLogContext.displayName(row.getDictName(), id) + "」");
         removeById(id);
         dictDataMapper.delete(new LambdaQueryWrapper<DictDataDO>()
                 .eq(DictDataDO::getDictType, row.getDictType()));
@@ -121,6 +122,7 @@ public class DictTypeServiceImpl extends ServiceImpl<DictTypeMapper, DictTypeDO>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void restore(Long id) {
+        OperLogContext.setAction("恢复字典类型");
         int rows = baseMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站字典类型不存在");
@@ -131,6 +133,7 @@ public class DictTypeServiceImpl extends ServiceImpl<DictTypeMapper, DictTypeDO>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deletePermanent(Long id) {
+        OperLogContext.setAction("彻底删除字典类型");
         int rows = baseMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站字典类型不存在");

@@ -1,6 +1,7 @@
 package com.admin.server.platform.support.infrastructure.task;
 import lombok.RequiredArgsConstructor;
 
+import com.admin.server.framework.quartz.annotation.AllowedJobTarget;
 import com.admin.server.platform.support.api.WorkorderDataPort;
 import com.admin.server.platform.support.application.file.SysFileService;
 import com.admin.server.platform.support.application.job.SysJobLogService;
@@ -23,6 +24,7 @@ import java.time.LocalDateTime;
  * <p><b>只做编排</b>：各清理逻辑由数据所属模块的 Service 提供，任务不再跨包注入 Mapper。</p>
  */
 @Slf4j
+@AllowedJobTarget
 @Component("systemJobTask")
 @RequiredArgsConstructor
 public class SystemJobTask {
@@ -52,22 +54,26 @@ public class SystemJobTask {
     private final MessagingFacade messagingFacade;
 
     /** 清理过期操作/登录/API 访问日志（保留天数见 application.yml） */
+    @AllowedJobTarget
     public void purgeExpiredLogs() {
         log.info("开始执行过期日志归档清理...");
         logRetentionTask.purgeExpiredLogs();
     }
 
     /** 为新增操作日志封存 SM2 链锚（抗抵赖） */
+    @AllowedJobTarget
     public void sealOperLogAnchors() {
         logAnchorTask.seal();
     }
 
     /** 巡检全部操作日志链锚：验签 + 区间哈希链校验 */
+    @AllowedJobTarget
     public void verifyOperLogAnchors() {
         logAnchorTask.verifyAll();
     }
 
     /** 清理超过保留期的私聊消息 */
+    @AllowedJobTarget
     public void purgeOldChatMessages() {
         if (chatMessageRetentionDays <= 0) {
             return;
@@ -80,6 +86,7 @@ public class SystemJobTask {
     }
 
     /** 清理超过保留期的群聊消息 */
+    @AllowedJobTarget
     public void purgeOldGroupChatMessages() {
         if (groupChatMessageRetentionDays <= 0) {
             return;
@@ -92,6 +99,7 @@ public class SystemJobTask {
     }
 
     /** 全量刷新字典 Redis 缓存（保留供手动任务调用） */
+    @AllowedJobTarget
     public void refreshDictCache() {
         log.info("开始刷新字典缓存...");
         orgQueryFacade.refreshDictCache();
@@ -99,6 +107,7 @@ public class SystemJobTask {
     }
 
     /** 全量刷新系统配置 Redis 缓存（保留供手动任务调用） */
+    @AllowedJobTarget
     public void refreshConfigCache() {
         log.info("开始刷新系统配置缓存...");
         sysConfigCacheFacade.refreshAll();
@@ -106,6 +115,7 @@ public class SystemJobTask {
     }
 
     /** 清理超保留期的调度执行日志 */
+    @AllowedJobTarget
     public void purgeExpiredJobLogs() {
         log.info("开始清理 {} 天前的调度日志...", jobLogRetentionDays);
         int removed = jobLogService.cleanOlderThan(jobLogRetentionDays);
@@ -113,6 +123,7 @@ public class SystemJobTask {
     }
 
     /** 清理已读且超过保留期的站内通知 */
+    @AllowedJobTarget
     public void purgeReadNotices() {
         if (noticeReadRetentionDays <= 0) {
             return;
@@ -125,6 +136,7 @@ public class SystemJobTask {
     }
 
     /** 彻底删除回收站中超过保留期的工单及其评论、附件 */
+    @AllowedJobTarget
     public void purgeTicketRecycleBin() {
         if (ticketRecycleRetentionDays <= 0) {
             return;
@@ -137,6 +149,7 @@ public class SystemJobTask {
     }
 
     /** 彻底删除回收站中超过保留期的文件记录及磁盘文件 */
+    @AllowedJobTarget
     public void purgeFileRecycleBin() {
         fileService.purgeExpiredRecycleBin();
     }

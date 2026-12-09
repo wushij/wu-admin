@@ -1236,3 +1236,17 @@ html.dark .el-popper.is-dark .el-popper__arrow::before {
     }
   }
 }
+
+/* 全站带边框描述列表兜底防挤压：防止超长无空格路径/类名把左侧标签列压缩成竖排单字 */
+.el-descriptions {
+  .el-descriptions__label.is-bordered-label {
+    min-width: 96px;
+    white-space: nowrap;
+  }
+
+  .el-descriptions__content {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}

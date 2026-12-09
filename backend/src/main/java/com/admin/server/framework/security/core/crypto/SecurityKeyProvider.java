@@ -44,4 +44,18 @@ public interface SecurityKeyProvider {
      * @return 候选密钥列表
      */
     List<String> resolveDataKeyCandidates(String alias, int version);
+
+    /**
+     * 判断指定版本的密钥是否已被吊销。
+     *
+     * <p>用于密文携带明确版本号时的短路判定：一旦该版本被吊销，
+     * 解密链路必须立即拒绝，不得继续回退尝试候选列表或静态旧密钥。</p>
+     *
+     * @param alias   密钥别名
+     * @param version 版本号
+     * @return 已吊销返回 {@code true}
+     */
+    default boolean isKeyRevoked(String alias, int version) {
+        return false;
+    }
 }

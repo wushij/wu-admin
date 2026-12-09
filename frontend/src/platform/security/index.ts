@@ -11,3 +11,5 @@ export type {
   RiskSubjectPageQuery,
   SecurityStatsVO,
 } from './api'
+
+export { testRiskAlertWebhook } from './api'

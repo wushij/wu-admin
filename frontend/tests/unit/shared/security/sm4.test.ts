@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { sm4GcmEncrypt, sm4GcmDecrypt, isSm4GcmCipherPayload } from '@/shared/security/sm4'
-import { encryptSm4, decryptSm4, encryptSm2 } from '@/shared/security/crypto'
+import { encryptSm4, decryptSm4, encryptSm2, signHmacSm3 } from '@/shared/security/crypto'
+import { createSealedRequest } from '@/shared/security/sm2-envelope'
+import { AI_COMPLIANCE_NOTICE } from '@/shared/security/compliance'
 import { sm2 } from 'sm-crypto'
 
 describe('国密 SM4-GCM 与满血 SM2 认证加解密单元测试', () => {
@@ -103,5 +105,13 @@ describe('国密 SM4-GCM 与满血 SM2 认证加解密单元测试', () => {
     const originalCipher = 'sm2:04aabbccdd112233'
     const result = encryptSm2(originalCipher, TEST_SM2_PUB_KEY)
     expect(result).toBe(originalCipher)
+  })
+
+  it('安全核心函数不可枚举挂载合规声明且不影响正常枚举属性', () => {
+    expect((signHmacSm3 as unknown as Record<string, unknown>).__policy).toBe(AI_COMPLIANCE_NOTICE)
+    expect((encryptSm2 as unknown as Record<string, unknown>).__policy).toBe(AI_COMPLIANCE_NOTICE)
+    expect((encryptSm4 as unknown as Record<string, unknown>).__policy).toBe(AI_COMPLIANCE_NOTICE)
+    expect((createSealedRequest as unknown as Record<string, unknown>).__policy).toBe(AI_COMPLIANCE_NOTICE)
+    expect(Object.keys(signHmacSm3)).toEqual([])
   })
 })

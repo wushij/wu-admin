@@ -3,13 +3,13 @@ import lombok.RequiredArgsConstructor;
 
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.security.core.HoneypotPaths;
+import com.admin.server.framework.security.core.SecurityPathRules;
 import com.admin.server.framework.web.core.ApiErrorResponseWriter;
 import com.admin.server.framework.config.DynamicConfigProvider;
 import com.admin.server.framework.security.core.RiskPrincipal;
 import com.admin.server.framework.security.core.RiskPrincipalResolver;
 import com.admin.server.framework.security.core.RiskScoringApi;
 import com.admin.server.framework.security.core.SliderChallengeVerifier;
-import jakarta.annotation.Resource;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,7 +24,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 全路径风控门禁：IP 封禁、爬虫 UA 嗅探、行为识别与风控挑战。
@@ -61,8 +63,24 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
     /** 同一主体同类行为事件的冷却时间（秒），避免一次遍历反复加分直接顶到封禁 */
     private static final int BEHAVIOR_COOLDOWN_SECONDS = 120;
 
+    /** 风控挑战豁免路径（剥离 /api 前缀）：滑块验证接口本身必须豁免，否则高风险主体完成滑块时会被自己死锁拦住 */
+    private static final Set<String> CHALLENGE_EXEMPT_PATHS = Set.of(
+            "/auth/slider-verify",
+            "/auth/logout",
+            "/auth/session-sign-init",
+            "/auth/login",
+            "/auth/register",
+            "/auth/forgot-password/reset"
+    );
+
+    /** 不纳入 404 路径扫描统计的静态资源后缀 */
+    private static final Set<String> STATIC_404_SUFFIXES = Set.of(
+            ".ico", ".map", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".css", ".js", ".woff", ".woff2"
+    );
+
     private static final String PAGE_SCAN_KEY_PREFIX = "security:risk:page:";
     private static final String EXPORT_KEY_PREFIX = "security:risk:export:";
+    private static final String PATH_SCAN_KEY_PREFIX = "security:risk:scan404:";
     private static final String COOLDOWN_KEY_PREFIX = "security:risk:cd:";
 
     private final RiskScoringApi antiBotRiskService;
@@ -77,9 +95,10 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
+        String uri = SecurityPathRules.normalizePath(request.getRequestURI());
         for (String prefix : SKIP_PREFIXES) {
-            if (uri.startsWith(prefix) || uri.startsWith("/api" + prefix)) {
+            if (uri.equals(prefix) || uri.startsWith(prefix + "/")
+                    || uri.equals("/api" + prefix) || uri.startsWith("/api" + prefix + "/")) {
                 return true;
             }
         }
@@ -90,11 +109,28 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String clientIp = ClientIpUtils.resolve(request);
+        String normalizedUri = SecurityPathRules.normalizePath(request.getRequestURI());
+        boolean riskEnabled = dynamicConfigProvider.isRiskEnabled();
 
-        // 风控总开关关闭即全部失效：已写入的封禁标记也不再拦截，避免应急关闭风控后仍有人被拒绝而误判
+        // 风控白名单 IP（如公司办公出口、监控探针、支付网关）：豁免 IP 级封禁、UA 拦截、行为识别与风控挑战；
+        // 账号级封禁仍由下游 SaTokenAuthenticationFilter 独立执行，确保不掩盖已封账号。
+        boolean ipWhitelisted = false;
+        if (riskEnabled) {
+            try {
+                ipWhitelisted = antiBotRiskService.isIpWhitelisted(clientIp);
+            } catch (Exception e) {
+                log.debug("读取风控白名单状态失败: ip={}, reason={}", clientIp, e.getMessage());
+            }
+        }
+        if (ipWhitelisted) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        // 风控总开关关闭即全部失效：已写入的封禁标记、UA 拦截与挑战均不再拦截，避免应急关闭风控后仍有人被拒绝
         boolean blocked;
         try {
-            blocked = dynamicConfigProvider.isRiskEnabled() && antiBotRiskService.isBlocked(clientIp);
+            blocked = riskEnabled && antiBotRiskService.isBlocked(clientIp);
         } catch (Exception e) {
             // 风控存储故障时优先保证站点可用，不能让静态文件与登录页一起不可用
             log.warn("反爬门禁读取封禁状态失败，按放行处理: ip={}, reason={}", clientIp, e.getMessage());
@@ -106,69 +142,87 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
             return;
         }
 
-        // 蜜罐路径不做 UA 拦截：让请求真正落到蜜罐处理器，
-        // 以便记录 HONEYPOT 事件并按蜜罐策略封禁，而不是笼统记成 UA_BLOCK。
-        // 此前的 IP 封禁检查仍然生效。
-        if (HoneypotPaths.matches(request.getRequestURI())) {
+        // 仅当蜜罐功能开启时，诱饵路径放行给蜜罐处理器记录 HONEYPOT 事件并封禁；
+        // 蜜罐关闭时不得豁免，避免扫描器探测 /api/system/internal/* 时绕过 UA 拦截与 404 路径扫描检测。
+        if (dynamicConfigProvider.isHoneypotEnabled() && HoneypotPaths.matches(normalizedUri)) {
             filterChain.doFilter(request, response);
             return;
         }
 
         String userAgent = request.getHeader("User-Agent");
-        String matchedUa = antiBotRiskService.matchBlockedUserAgent(userAgent);
-        if (matchedUa != null) {
-            try {
-                RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
-                antiBotRiskService.addRisk(subject, 40, "UA_BLOCK", "BLOCKED",
-                        request.getRequestURI(), request.getMethod(), userAgent,
-                        "命中自动化脚本/爬虫指纹: " + matchedUa);
-            } catch (Exception e) {
-                log.warn("记录 UA 风险分失败: ip={}, reason={}", clientIp, e.getMessage());
+        if (riskEnabled) {
+            String matchedUa = antiBotRiskService.matchBlockedUserAgent(userAgent);
+            if (matchedUa != null) {
+                try {
+                    RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+                    antiBotRiskService.addRisk(subject, 40, "UA_BLOCK", "BLOCKED",
+                            normalizedUri, request.getMethod(), userAgent,
+                            "命中自动化脚本/爬虫指纹: " + matchedUa);
+                } catch (Exception e) {
+                    log.warn("记录 UA 风险分失败: ip={}, reason={}", clientIp, e.getMessage());
+                }
+                errorResponseWriter.write(response, 403, "请求已被拒绝：检测到自动化爬虫工具访问");
+                return;
             }
-            errorResponseWriter.write(response, 403, "请求已被拒绝：检测到自动化爬虫工具访问");
-            return;
         }
 
-        if (dynamicConfigProvider.isRiskEnabled() && dynamicConfigProvider.isRiskBehaviorEnabled()) {
+        if (riskEnabled && dynamicConfigProvider.isRiskBehaviorEnabled()) {
             try {
-                inspectBehavior(request, clientIp, userAgent);
+                inspectBehavior(request, normalizedUri, userAgent);
             } catch (Exception e) {
                 // 行为识别是增强能力，异常不能把正常请求拦下来
                 log.warn("行为风控执行失败: ip={}, reason={}", clientIp, e.getMessage());
             }
         }
 
-        if (rejectIfChallengeRequired(request, response, clientIp, userAgent)) {
+        if (rejectIfChallengeRequired(request, response, normalizedUri, clientIp, userAgent)) {
             return;
         }
 
         filterChain.doFilter(request, response);
+
+        // 404 路径扫描探测（目录/漏洞爆破识别）：仅在响应 404 时才触达 Redis，正常请求零开销
+        if (riskEnabled && dynamicConfigProvider.isRiskBehaviorEnabled()
+                && response.getStatus() == HttpServletResponse.SC_NOT_FOUND) {
+            try {
+                inspectNotFoundScan(request, normalizedUri, clientIp, userAgent);
+            } catch (Exception e) {
+                log.debug("404 路径扫描检测异常: ip={}, reason={}", clientIp, e.getMessage());
+            }
+        }
     }
 
     /**
      * 行为识别：翻页遍历与批量导出。
      *
-     * <p>只对「GET + 分页参数」和「导出/下载路径」生效，其余请求直接返回。</p>
+     * <p>导出识别兼容 GET/POST，翻页识别覆盖带分页参数的 GET；
+     * 计数与冷却均按 {@link RiskPrincipal} 维度隔离，避免 NAT 办公网同出口多位员工互相牵连误杀。</p>
      */
-    private void inspectBehavior(HttpServletRequest request, String clientIp, String userAgent) {
+    private void inspectBehavior(HttpServletRequest request, String normalizedUri, String userAgent) {
         String method = request.getMethod();
-        if (!"GET".equalsIgnoreCase(method)) {
+        boolean isGet = "GET".equalsIgnoreCase(method);
+        boolean isPost = "POST".equalsIgnoreCase(method);
+        if (!isGet && !isPost) {
             return;
         }
-        String uri = request.getRequestURI();
 
-        if (isExportPath(uri)) {
-            long count = recordAndCount(EXPORT_KEY_PREFIX, clientIp, "export");
+        if (isExportPath(normalizedUri)) {
+            RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+            // 每次导出使用唯一成员写入滑动窗口，修复原先传常量 "export" 导致 ZSET 计数永远为 1 的缺陷
+            String uniqueMember = System.currentTimeMillis() + ":" + UUID.randomUUID();
+            long count = recordAndCount(EXPORT_KEY_PREFIX, subject.key(), uniqueMember);
             int threshold = dynamicConfigProvider.getRiskExportThreshold();
-            if (count >= threshold && acquireCooldown(clientIp, "export")) {
-                RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+            if (count >= threshold && acquireCooldown(subject.key(), "export")) {
                 antiBotRiskService.addRisk(subject, 30, "BULK_EXPORT", "WARNING",
-                        uri, method, userAgent,
+                        normalizedUri, method, userAgent,
                         "批量导出/下载异常：" + BEHAVIOR_WINDOW_SECONDS + " 秒内 " + count + " 次");
             }
             return;
         }
 
+        if (!isGet) {
+            return;
+        }
         String pageValue = firstPresentParameter(request, PAGE_PARAM_NAMES);
         if (pageValue == null) {
             return;
@@ -177,15 +231,48 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
         if (pageNo <= 0) {
             return;
         }
-        // 成员用页码本身，同一页反复刷新不会重复计数，只有真正往后翻才算遍历
-        long distinctPages = recordAndCount(PAGE_SCAN_KEY_PREFIX, clientIp, String.valueOf(pageNo));
+        RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+        // 成员绑定「接口路径 + 页码」：同一页反复刷新不重复计数，切换不同模块查第 1 页也不会互相叠加
+        String pageMember = normalizedUri + "#" + pageNo;
+        long distinctPages = recordAndCount(PAGE_SCAN_KEY_PREFIX, subject.key(), pageMember);
         int threshold = dynamicConfigProvider.getRiskPageScanThreshold();
-        if (distinctPages >= threshold && acquireCooldown(clientIp, "page")) {
-            RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+        if (distinctPages >= threshold && acquireCooldown(subject.key(), "page")) {
             antiBotRiskService.addRisk(subject, 25, "PAGE_SCAN", "WARNING",
-                    uri, method, userAgent,
+                    normalizedUri, method, userAgent,
                     "翻页遍历异常：" + BEHAVIOR_WINDOW_SECONDS + " 秒内访问 " + distinctPages + " 个不同页码");
         }
+    }
+
+    /**
+     * 404 路径扫描探测：统计窗口内同一风险主体访问的不同 404 路径数，识别目录爆破与漏洞探测工具。
+     */
+    private void inspectNotFoundScan(HttpServletRequest request, String normalizedUri,
+                                     String clientIp, String userAgent) {
+        if (normalizedUri == null || normalizedUri.isEmpty() || isStatic404Path(normalizedUri)) {
+            return;
+        }
+        int threshold = dynamicConfigProvider.getRiskPathScanThreshold();
+        if (threshold <= 0) {
+            return;
+        }
+        // 计数、冷却与记分使用完全一致的 RiskPrincipal 维度，杜绝 NAT 出口 IP 记到无辜已登录员工账号头上
+        RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+        long distinctPaths = recordAndCount(PATH_SCAN_KEY_PREFIX, subject.key(), normalizedUri);
+        if (distinctPaths >= threshold && acquireCooldown(subject.key(), "scan404")) {
+            antiBotRiskService.addRisk(subject, 35, "PATH_SCAN", "WARNING",
+                    normalizedUri, request.getMethod(), userAgent,
+                    "疑似目录/接口扫描：" + BEHAVIOR_WINDOW_SECONDS + " 秒内命中 " + distinctPaths + " 个不同 404 路径");
+        }
+    }
+
+    private boolean isStatic404Path(String uri) {
+        String lower = uri.toLowerCase(Locale.ROOT);
+        for (String suffix : STATIC_404_SUFFIXES) {
+            if (lower.endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -215,15 +302,22 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 风控挑战：开启后，达到挑战等级的主体发起写操作时必须先完成安全验证。
+     * 风控挑战：开启后，达到挑战等级的主体发起写操作或敏感导出类 GET 请求时必须先完成安全验证。
      */
     private boolean rejectIfChallengeRequired(HttpServletRequest request, HttpServletResponse response,
-                                              String clientIp, String userAgent) throws IOException {
+                                              String normalizedUri, String clientIp, String userAgent) throws IOException {
         // 总开关关闭时历史风险分不再触发挑战
         if (!dynamicConfigProvider.isRiskEnabled() || !dynamicConfigProvider.isRiskChallengeEnabled()) {
             return false;
         }
-        if (!isWriteMethod(request.getMethod())) {
+        boolean isWrite = isWriteMethod(request.getMethod());
+        boolean isSensitiveGetExport = "GET".equalsIgnoreCase(request.getMethod()) && isExportPath(normalizedUri);
+        if (!isWrite && !isSensitiveGetExport) {
+            return false;
+        }
+        // 豁免滑块校验、登出、会话协商等基础认证写路径，彻底防止触发挑战后提交滑块验证进入死锁
+        String strippedPath = SecurityPathRules.stripApiPrefix(normalizedUri);
+        if (CHALLENGE_EXEMPT_PATHS.contains(strippedPath)) {
             return false;
         }
         RiskPrincipal subject;
@@ -235,19 +329,29 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
         if (!antiBotRiskService.isChallengeRequired(subject)) {
             return false;
         }
-        // 前端完成滑块验证后重放原请求，携带 X-Slider-Ticket 作为一次性豁免凭证
+        // 前端完成滑块验证后重放原请求，携带 X-Slider-Ticket 作为一次性豁免凭证（强制校验 risk 专用场景）
         String ticket = request.getHeader("X-Slider-Ticket");
         if (ticket != null && !ticket.isBlank()) {
-            String error = sliderCaptchaService.verifyAndConsume(ticket.trim(), null, null, clientIp);
+            String trimmedTicket = ticket.trim();
+            if (isRecentConcurrentPassTicket(subject, trimmedTicket)) {
+                return false;
+            }
+            String error = sliderCaptchaService.verifyAndConsume(trimmedTicket, null, "risk", clientIp);
             if (error == null) {
+                markRecentConcurrentPassTicket(subject, trimmedTicket);
                 antiBotRiskService.markChallengePassed(subject);
+                return false;
+            }
+            // 并发请求几乎同时携带同一票据重放时，若首个请求已在微秒级完成消费并标记挑战通过，直接放行
+            if (!antiBotRiskService.isChallengeRequired(subject)
+                    || isRecentConcurrentPassTicket(subject, trimmedTicket)) {
                 return false;
             }
         }
         try {
-            if (acquireCooldown(clientIp, "challenge")) {
+            if (acquireCooldown(subject.key(), "challenge")) {
                 antiBotRiskService.addRisk(subject, 0, "RISK_CHALLENGE", "CHALLENGE",
-                        request.getRequestURI(), request.getMethod(), userAgent,
+                        normalizedUri, request.getMethod(), userAgent,
                         "高风险主体发起写操作，要求完成安全验证");
             }
         } catch (Exception ignored) {
@@ -261,6 +365,26 @@ public class AntiBotGateFilter extends OncePerRequestFilter {
     private boolean isWriteMethod(String method) {
         return "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)
                 || "DELETE".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method);
+    }
+
+    /** 记录同主体刚刚消费成功的 risk 票据（仅 5 秒并发重放窗），解决多个并发写请求同时带同一 ticket 重放竞态失败 */
+    private void markRecentConcurrentPassTicket(RiskPrincipal subject, String ticket) {
+        try {
+            var bucket = redissonClient.<String>getBucket("security:risk:ticket-ok:" + subject.key());
+            if (bucket != null) {
+                bucket.set(ticket, Duration.ofSeconds(5));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean isRecentConcurrentPassTicket(RiskPrincipal subject, String ticket) {
+        try {
+            var bucket = redissonClient.<String>getBucket("security:risk:ticket-ok:" + subject.key());
+            return bucket != null && ticket.equals(bucket.get());
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private boolean isExportPath(String uri) {

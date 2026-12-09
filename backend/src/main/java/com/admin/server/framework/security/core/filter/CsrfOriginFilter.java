@@ -1,16 +1,19 @@
 package com.admin.server.framework.security.core.filter;
-import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
+import com.admin.server.common.util.ClientIpUtils;
+import com.admin.server.framework.security.core.RiskPrincipal;
+import com.admin.server.framework.security.core.RiskPrincipalResolver;
+import com.admin.server.framework.security.core.RiskScoringApi;
 import com.admin.server.framework.security.core.SecurityPathRules;
 import com.admin.server.framework.web.core.ApiErrorResponseWriter;
-import jakarta.annotation.Resource;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -42,7 +45,6 @@ import java.util.Set;
 @Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 9)
-@RequiredArgsConstructor
 public class CsrfOriginFilter extends OncePerRequestFilter {
 
     private static final Set<String> WRITE_METHODS = Set.of("POST", "PUT", "DELETE", "PATCH");
@@ -76,6 +78,19 @@ public class CsrfOriginFilter extends OncePerRequestFilter {
 
     private final ApiErrorResponseWriter errorResponseWriter;
 
+    private final RiskScoringApi riskScoringApi;
+
+    @Autowired
+    public CsrfOriginFilter(ApiErrorResponseWriter errorResponseWriter, RiskScoringApi riskScoringApi) {
+        this.errorResponseWriter = errorResponseWriter;
+        this.riskScoringApi = riskScoringApi;
+    }
+
+    /** 兼容既有单测构造器 */
+    public CsrfOriginFilter(ApiErrorResponseWriter errorResponseWriter) {
+        this(errorResponseWriter, null);
+    }
+
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
@@ -88,15 +103,35 @@ public class CsrfOriginFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        String path = SecurityPathRules.resolvePath(request);
+        String path = SecurityPathRules.stripApiPrefix(SecurityPathRules.resolvePath(request));
         if (EXEMPT_PATHS.contains(path)) {
             filterChain.doFilter(request, response);
             return;
         }
+        // 优先校验浏览器现代 Fetch Metadata 信号：显式跨站写请求直接拒绝
+        String fetchSite = request.getHeader("Sec-Fetch-Site");
+        if (StrUtil.isNotBlank(fetchSite) && "cross-site".equalsIgnoreCase(fetchSite.trim())) {
+            log.warn("[CSRF] 拒绝 Sec-Fetch-Site=cross-site 写请求: path={}, method={}, ip={}",
+                    path, request.getMethod(), resolveClientIpQuietly(request));
+            reportCsrfRisk(request, path, "CSRF 拦截：Sec-Fetch-Site=cross-site 跨站写请求");
+            errorResponseWriter.write(response, 403, "请求已被拒绝：跨站来源不被允许");
+            return;
+        }
+
         String origin = resolveOrigin(request);
         if (origin == null) {
-            // 非浏览器客户端（curl、服务端调用）不会自动携带 Cookie 发起跨站请求，放行
-            filterChain.doFilter(request, response);
+            // 仅当浏览器明确声明同源/同站（Sec-Fetch-Site=same-origin / same-site）时允许缺 Origin/Referer；
+            // 防止攻击页通过 Referrer-Policy: no-referrer 剥离来源头绕过 CSRF 校验。
+            if (StrUtil.isNotBlank(fetchSite)
+                    && ("same-origin".equalsIgnoreCase(fetchSite.trim())
+                    || "same-site".equalsIgnoreCase(fetchSite.trim()))) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            log.warn("[CSRF] 拒绝缺少有效来源头的 Cookie 写请求: path={}, method={}, fetchSite={}, ip={}",
+                    path, request.getMethod(), fetchSite, resolveClientIpQuietly(request));
+            reportCsrfRisk(request, path, "CSRF 拦截：Cookie 写请求缺少有效 Origin/Referer 来源头");
+            errorResponseWriter.write(response, 403, "请求已被拒绝：缺少有效的同源来源校验头");
             return;
         }
         if (isAllowedOrigin(origin, request)) {
@@ -104,8 +139,31 @@ public class CsrfOriginFilter extends OncePerRequestFilter {
             return;
         }
         log.warn("[CSRF] 拒绝跨站写请求: origin={}, path={}, method={}, ip={}",
-                origin, path, request.getMethod(), request.getRemoteAddr());
+                origin, path, request.getMethod(), resolveClientIpQuietly(request));
+        reportCsrfRisk(request, path, "CSRF 拦截：非法跨站来源 origin=" + origin);
         errorResponseWriter.write(response, 403, "请求已被拒绝：跨站来源不被允许");
+    }
+
+    private String resolveClientIpQuietly(HttpServletRequest request) {
+        try {
+            return ClientIpUtils.resolve(request);
+        } catch (Exception e) {
+            return request.getRemoteAddr();
+        }
+    }
+
+    private void reportCsrfRisk(HttpServletRequest request, String path, String reason) {
+        if (riskScoringApi == null) {
+            return;
+        }
+        try {
+            // CSRF 跨站拦截按来源 IP 计分：防止恶意页面诱导已登录用户发出数次跨站请求「借刀杀人」把受害者账号刷封
+            RiskPrincipal subject = RiskPrincipal.ofIp(resolveClientIpQuietly(request));
+            riskScoringApi.addRisk(subject, 25, "CSRF_BLOCK", "BLOCKED",
+                    path, request.getMethod(), request.getHeader("User-Agent"), reason);
+        } catch (Exception e) {
+            log.debug("记录 CSRF 风险分失败: path={}, error={}", path, e.getMessage());
+        }
     }
 
     private boolean hasAuthCookie(HttpServletRequest request) {
@@ -179,15 +237,53 @@ public class CsrfOriginFilter extends OncePerRequestFilter {
 
     /**
      * 支持 {@code *} 通配的 Origin 匹配，例如 {@code https://*.example.com}、{@code http://localhost:*}。
+     *
+     * <p>先验证 origin 为合法的纯 {@code scheme://host[:port]}（拒绝 userinfo、query、fragment、反斜杠等），
+     * 并将通配符严格收敛到主机名字符集，防止 {@code https://evil.com@.example.com} 之类绕过。</p>
      */
     private boolean matchesPattern(String pattern, String origin) {
+        if (!isCanonicalOrigin(origin)) {
+            return false;
+        }
         if (pattern.equalsIgnoreCase(origin)) {
             return true;
         }
         if (!pattern.contains("*")) {
             return false;
         }
-        String regex = pattern.replace(".", "\\.").replace("*", "[^/]+");
-        return origin.matches("(?i)" + regex);
+        // 先逐字符安全转义正则元字符，仅将 * 映射为严格子域/端口字符类
+        StringBuilder regex = new StringBuilder("(?i)^");
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '*') {
+                boolean isPortWildcard = i > 0 && pattern.charAt(i - 1) == ':';
+                regex.append(isPortWildcard ? "[0-9]+" : "[a-zA-Z0-9.-]+");
+            } else if ("\\.^$+?|()[]{}".indexOf(c) >= 0) {
+                regex.append('\\').append(c);
+            } else {
+                regex.append(c);
+            }
+        }
+        regex.append('$');
+        return origin.matches(regex.toString());
+    }
+
+    /** 确认 Origin 为标准 scheme://host[:port]，无路径、参数、片段或 userinfo */
+    private boolean isCanonicalOrigin(String origin) {
+        if (StrUtil.isBlank(origin) || origin.contains("@") || origin.contains("?")
+                || origin.contains("#") || origin.contains("\\")) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(origin);
+            String scheme = uri.getScheme();
+            if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            return StrUtil.isNotBlank(uri.getHost()) && uri.getUserInfo() == null
+                    && StrUtil.isBlank(uri.getPath());
+        } catch (Exception e) {
+            return false;
+        }
     }
 }

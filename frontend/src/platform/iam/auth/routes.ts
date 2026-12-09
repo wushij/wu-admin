@@ -1,6 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 
-/** auth 子域全屏路由（登录 / 注册） */
+/** auth 子域全屏路由（登录 / 注册 / 忘记密码） */
 export const authPublicRoutes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -13,5 +13,11 @@ export const authPublicRoutes: RouteRecordRaw[] = [
     name: 'Register',
     component: () => import('./pages/register.vue'),
     meta: { title: '注册', requiresAuth: false },
+  },
+  {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('./pages/forgot-password.vue'),
+    meta: { title: '忘记密码', requiresAuth: false },
   },
 ]

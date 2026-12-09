@@ -23,9 +23,9 @@ describe('app/bootstrap/registry', () => {
     expect([...orders].sort((a, b) => a - b)).toEqual(orders)
   })
 
-  it('注册回收站 SPI 13 项与白名单 3 条', () => {
+  it('注册回收站 SPI 12 项与白名单 3 条', () => {
     registerAllModules()
-    expect(getRecycleContributors()).toHaveLength(13)
+    expect(getRecycleContributors()).toHaveLength(12)
     expect(getWhiteRoutes()).toHaveLength(3)
   })
 })

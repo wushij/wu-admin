@@ -2,13 +2,12 @@ import { ref, reactive, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useSiteStore } from '@/shared/site/site.store'
-import { getCaptcha, register, getConfig } from '@/platform/iam/auth/api'
+import { getCaptcha, register } from '@/platform/iam/auth/api'
 import type { RegisterForm } from '@/shared/http/types'
-import { getErrorMessage } from '@/shared/http/axiosError'
+import { getErrorMessage, isErrorToastShown } from '@/shared/http/axiosError'
 import { sliderVerifyToRequest } from '@/platform/iam/auth/types'
 import type { SliderVerifyPayload } from '@/platform/iam/auth/types'
-import { getSecurityConfig } from '@/shared/security/security-config'
-import { encryptSm2 } from '@/shared/security/crypto'
+import { encryptPasswordForTransport } from '@/shared/security/password-crypto'
 
 type CaptchaMode = 'image' | 'slider'
 
@@ -53,8 +52,10 @@ export function useRegisterForm() {
 
   async function loadConfig() {
     try {
-      const res = await getConfig()
-      const config = res.data
+      // 复用 site store 已加载的公开配置，避免注册页再发一次 /auth/config
+      const siteStore = useSiteStore()
+      await siteStore.ensureConfigLoaded()
+      const config = siteStore.publicConfig
       if (!config) return
 
       if (config.register) {
@@ -76,11 +77,6 @@ export function useRegisterForm() {
         if (config.site.platformName) sitePlatformName.value = config.site.platformName
         if (config.site.platformSubtitle) sitePlatformSubtitle.value = config.site.platformSubtitle
         if (config.site.registerTitle) siteRegisterTitle.value = config.site.registerTitle
-        const siteStore = useSiteStore()
-        siteStore.siteConfig = {
-          ...siteStore.siteConfig,
-          ...config.site,
-        }
       }
     } catch (error) {
       console.error('加载配置失败', error)
@@ -164,13 +160,10 @@ export function useRegisterForm() {
   async function doRegister(sliderCaptcha?: { uuid: string; code: string }) {
     loading.value = true
     try {
-      const secConfig = getSecurityConfig()
-      const encryptedPassword = secConfig.sm2EncryptEnabled && secConfig.sm2PublicKey
-        ? encryptSm2(formData.password, secConfig.sm2PublicKey)
-        : formData.password
       const registerData: RegisterForm = {
         username: formData.username,
-        password: encryptedPassword,
+        // 统一走口令加密入口：启用加密却拿不到公钥或加密失败时直接中止，不回落明文
+        password: encryptPasswordForTransport(formData.password),
         nickname: formData.nickname || undefined,
       }
 
@@ -211,9 +204,11 @@ export function useRegisterForm() {
       }
     } catch (error) {
       console.error('注册失败', error)
-      const errorMessage = getErrorMessage(error)
-      if (errorMessage && !errorMessage.includes('status code')) {
-        ElMessage.error(errorMessage)
+      if (!isErrorToastShown(error)) {
+        const errorMessage = getErrorMessage(error)
+        if (errorMessage && !errorMessage.includes('status code')) {
+          ElMessage.error(errorMessage)
+        }
       }
       if (captchaEnabled.value && captchaType.value === 'image') {
         loadCaptcha()

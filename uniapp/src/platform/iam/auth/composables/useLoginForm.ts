@@ -3,7 +3,6 @@ import { ROUTES } from '@/shared/contracts/routes'
 import { useUserStore } from '@/shared/session/user.store'
 import { useAppStore } from '@/shared/site/app.store'
 import { getCaptcha, sendSmsCode, sendEmailCode } from '@/platform/iam/auth/api'
-import { getConfig } from '@/shared/site/api'
 import type { LoginForm } from '@/shared/session/types'
 import { sliderVerifyToRequest } from '@/platform/iam/shared/slider-captcha'
 import type { SliderVerifyPayload } from '@/platform/iam/shared/slider-captcha'
@@ -17,6 +16,7 @@ import { navigateToRegister } from '@/platform/iam/auth/utils/auth-route'
 import { logger } from '@/shared/utils/logger'
 import { encryptSm2 } from '@/shared/security/crypto'
 import { showAuthToast } from '@/platform/iam/auth/composables/useAuthToast'
+import { toastLocalError } from '@/shared/http/error'
 import { emitAppEvent } from '@/shared/contracts/events'
 
 type CaptchaMode = 'image' | 'slider'
@@ -43,8 +43,6 @@ export function useLoginForm() {
 
   const captchaImg = ref('')
   const captchaUuid = ref('')
-  /** 小程序预填密码后强制重建输入框，避免 native 与 modelValue 不同步 */
-  const passwordFieldKey = ref(0)
 
   const loading = ref(false)
   const loginSuccess = ref(false)
@@ -82,9 +80,12 @@ export function useLoginForm() {
 
   async function loadConfig() {
     try {
-      const res = await getConfig()
-      const login = res.data?.login
-      const register = res.data?.register
+      // 复用 app store 已加载的公开配置，避免登录页再发一次 /auth/config
+      const appStore = useAppStore()
+      await appStore.ensurePublicConfigLoaded()
+      const config = appStore.publicConfig
+      const login = config?.login
+      const register = config?.register
       captchaEnabled.value = login?.captchaEnabled !== false
       captchaType.value = parseCaptchaMode(login?.captchaType)
       smsLoginEnabled.value = !!login?.smsLoginEnabled
@@ -118,11 +119,8 @@ export function useLoginForm() {
       loginMode.value = saved.mode as LoginMode
     }
     formData.rememberMe = true
+    // 只回填账号：口令不落本地存储，必须由用户每次输入
     if (saved.username) formData.username = saved.username
-    if (saved.password) {
-      formData.password = saved.password
-      passwordFieldKey.value += 1
-    }
     if (saved.phone) formData.phone = saved.phone
   }
 
@@ -136,7 +134,6 @@ export function useLoginForm() {
         mode: 'account',
         rememberMe: true,
         username: formData.username,
-        password: formData.password,
       })
     } else if (loginMode.value === 'sms') {
       saveLoginRemember({
@@ -362,6 +359,9 @@ export function useLoginForm() {
       }, 780)
     } catch (e) {
       logger.error(e)
+      // 网络错误与业务错误已由 http 层统一提示（并打标记）；
+      // 这里只补「本地抛出」的异常（如口令加密失败），且跳过已提示过的错误避免重复弹窗
+      toastLocalError(e)
       if (captchaEnabled.value && captchaType.value === 'image') {
         await refreshCaptcha()
       }
@@ -406,7 +406,6 @@ export function useLoginForm() {
     sliderPurpose,
     captchaImg,
     formData,
-    passwordFieldKey,
     loading,
     loginSuccess,
     sendingSms,

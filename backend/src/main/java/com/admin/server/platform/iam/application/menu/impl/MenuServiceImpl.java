@@ -118,6 +118,8 @@ public class MenuServiceImpl implements MenuService {
         if (childCount != null && childCount > 0) {
             throw new BusinessException("存在子菜单，无法删除");
         }
+        MenuDO menu = menuMapper.selectById(id);
+        OperLogContext.setAction("删除菜单「" + OperLogContext.displayName(menu == null ? null : menu.getName(), id) + "」");
         menuMapper.deleteById(id);
     }
 
@@ -130,6 +132,7 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public void restoreMenu(Long id) {
+        OperLogContext.setAction("恢复菜单");
         int rows = menuMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站菜单不存在");
@@ -138,6 +141,7 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public void deletePermanent(Long id) {
+        OperLogContext.setAction("彻底删除菜单");
         int rows = menuMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站菜单不存在");

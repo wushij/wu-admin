@@ -81,7 +81,7 @@ export function restoreUser(id: number) {
 
 export function resetUserPassword(id: number, password: string) {
 
-  return put('/system/user/reset-password', null, { params: { id, password } })
+  return put('/system/user/reset-password', { id, password })
 
 }
 

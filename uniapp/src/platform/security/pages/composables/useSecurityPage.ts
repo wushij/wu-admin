@@ -20,6 +20,7 @@ import type {
 } from '@/platform/security/types'
 import { showActionSheet, showConfirm } from '@/shared/ui/feedback/composables/dialog'
 import { showSuccessToast } from '@/shared/ui/feedback/app-toast'
+import { toastLocalError } from '@/shared/http/error'
 
 /** 安全页面逻辑所需注入项（与展示格式化解耦，避免 composable 反向依赖 pages 下视图/工具） */
 export interface UseSecurityPageDeps {
@@ -253,9 +254,9 @@ export function useSecurityPage(deps: UseSecurityPageDeps) {
 
   function blockFromDetail() {
     if (!activeEvent.value) return
-    const ip = activeEvent.value.ipaddr
+    const target = activeEvent.value.principal || activeEvent.value.ipaddr
     detailVisible.value = false
-    openBlock(ip)
+    openBlock(target)
   }
 
   async function deleteFromDetail() {
@@ -303,8 +304,7 @@ export function useSecurityPage(deps: UseSecurityPageDeps) {
     if (!confirmed) return
     await unblockRiskSubject(item.principal, true)
     showSuccessToast(`【${title}】已解封并清零风险分`)
-    await loadRiskList()
-    await loadStats()
+    await Promise.all([loadRiskList(), loadEvents(), loadStats()])
   }
 
   function openBlock(principal = '') {
@@ -331,7 +331,7 @@ export function useSecurityPage(deps: UseSecurityPageDeps) {
   async function confirmBlock() {
     const principal = blockForm.principal.trim()
     if (!principal) {
-      blockPrincipalError.value = '请输入待封禁的用户 ID 或客户端 IP'
+      blockPrincipalError.value = '请输入待封禁的 IP 地址、用户名或 user:ID'
       return
     }
     blockPrincipalError.value = ''
@@ -340,8 +340,9 @@ export function useSecurityPage(deps: UseSecurityPageDeps) {
       await blockRiskSubject(principal, blockForm.duration, blockForm.reason.trim() || '管理员手动封禁')
       showSuccessToast('已加入封禁名单')
       blockVisible.value = false
-      await loadRiskList()
-      await loadStats()
+      await Promise.all([loadRiskList(), loadEvents(), loadStats()])
+    } catch (err) {
+      toastLocalError(err, '封禁操作失败')
     } finally {
       blocking.value = false
     }

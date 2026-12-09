@@ -27,8 +27,8 @@ describe('模块自注册路由聚合', () => {
     expect(new Set(paths).size).toBe(paths.length)
   })
 
-  it('全屏路由仅 iam 提供 login / register', () => {
+  it('全屏路由仅 iam 提供 login / register / forgot-password', () => {
     const publicPaths = registeredModules.flatMap((module) => module.publicRoutes ?? []).map((route) => route.path)
-    expect(publicPaths.sort()).toEqual(['/login', '/register'])
+    expect(publicPaths.sort()).toEqual(['/forgot-password', '/login', '/register'])
   })
 })

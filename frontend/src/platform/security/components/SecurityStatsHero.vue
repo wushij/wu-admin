@@ -7,7 +7,7 @@
           <span>安全风控</span>
         </div>
         <p class="module-hero-desc">
-          全链路反爬虫嗅探、防重放攻击、HMAC-SM3 国密验签拦截与动态行为风控闭环
+          全链路反爬虫嗅探、防重放攻击、HMAC-SM3 国密验签与动态行为风控闭环
         </p>
       </div>
       <div class="security-stats-group">

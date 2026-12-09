@@ -204,6 +204,12 @@ export interface SecurityConfig {
   riskPageScanThreshold?: number
   /** 批量导出阈值：窗口内导出/下载次数达到该值判定为批量拉取 */
   riskExportThreshold?: number
+  /** 404 路径扫描阈值：60 秒内不同 404 路径数达到该值判定为目录/漏洞扫描 */
+  riskPathScanThreshold?: number
+  /** 风控 IP/CIDR 白名单（逗号或换行分隔） */
+  riskIpWhitelist?: string
+  /** 自定义拦截 UA 关键字（逗号或换行分隔） */
+  riskCustomUaKeywords?: string
   /** 是否启用蜜罐诱捕（默认关闭，开启前需确认蜜罐前缀下没有真实接口） */
   honeypotEnabled?: boolean
   /** 蜜罐命中时追加的风险分 */

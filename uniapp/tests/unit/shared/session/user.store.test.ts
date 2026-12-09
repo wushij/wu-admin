@@ -9,6 +9,12 @@ const mocks = vi.hoisted(() => ({
   resetSecurityConfig: vi.fn(),
   requestSessionSignKey: vi.fn(async () => null),
   setSecurityConfig: vi.fn(),
+  getSecurityConfig: vi.fn(() => ({})),
+  isSessionAuthFailureError: vi.fn((err: unknown) => {
+    const record = err as { statusCode?: number; message?: string } | null
+    if (record?.statusCode === 401 || record?.statusCode === 400 || record?.statusCode === 403) return true
+    return Boolean(record?.message?.includes('401') || record?.message?.includes('未授权'))
+  }),
 }))
 
 vi.mock('@/shared/contracts/events', () => ({ emitAppEvent: mocks.emitAppEvent }))
@@ -21,6 +27,8 @@ vi.mock('@/shared/security/security-config', () => ({
   resetSecurityConfig: mocks.resetSecurityConfig,
   requestSessionSignKey: mocks.requestSessionSignKey,
   setSecurityConfig: mocks.setSecurityConfig,
+  getSecurityConfig: mocks.getSecurityConfig,
+  isSessionAuthFailureError: mocks.isSessionAuthFailureError,
 }))
 vi.mock('@/shared/http/client', () => ({ default: {} }))
 vi.mock('@/shared/session/api', () => ({
@@ -30,6 +38,7 @@ vi.mock('@/shared/session/api', () => ({
 }))
 
 import { useUserStore } from '@/shared/session/user.store'
+import { getInfo } from '@/shared/session/api'
 
 describe('shared/session/user.store', () => {
   beforeEach(() => {
@@ -72,5 +81,20 @@ describe('shared/session/user.store', () => {
     expect(store.hasPermission('system:user:list')).toBe(true)
     expect(store.hasPermission('system:user:query')).toBe(true)
     expect(store.hasPermission('system:user:delete')).toBe(false)
+  })
+
+  it('冷启动网络或 5xx 抖动时不误删本地 Token，明确 401 才清理', async () => {
+    mocks.getToken.mockReturnValue('valid-token')
+    const store = useUserStore()
+
+    vi.mocked(getInfo).mockRejectedValueOnce({ statusCode: 502, message: '服务暂时不可用' })
+    await expect(store.ensureUserLoaded()).rejects.toBeDefined()
+    expect(mocks.removeToken).not.toHaveBeenCalled()
+    expect(store.token).toBe('valid-token')
+
+    vi.mocked(getInfo).mockRejectedValueOnce({ statusCode: 401, message: '未授权' })
+    await expect(store.ensureUserLoaded()).rejects.toBeDefined()
+    expect(mocks.removeToken).toHaveBeenCalled()
+    expect(store.token).toBe('')
   })
 })

@@ -23,7 +23,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     public WebSocketConfig(@NonNull MessageWebSocketHandler messageWebSocketHandler,
                            @NonNull WebSocketHandshakeInterceptor handshakeInterceptor,
-                           @Value("${app.cors.allowed-origins:*}") String corsAllowedOrigins) {
+                           @Value("${app.cors.allowed-origins:}") String corsAllowedOrigins) {
         this.messageWebSocketHandler = messageWebSocketHandler;
         this.handshakeInterceptor = handshakeInterceptor;
         this.corsAllowedOrigins = corsAllowedOrigins;
@@ -35,8 +35,9 @@ public class WebSocketConfig implements WebSocketConfigurer {
                 .map(String::trim)
                 .filter(StringUtils::hasText)
                 .toArray(String[]::new);
+        // 与 CorsConfig 保持严格一致：未配置白名单时不回退 "*"，避免 CSWSH 跨站 WebSocket 劫持
         registry.addHandler(messageWebSocketHandler, "/ws/message")
                 .addInterceptors(handshakeInterceptor)
-                .setAllowedOriginPatterns(origins.length > 0 ? origins : new String[]{"*"});
+                .setAllowedOriginPatterns(origins);
     }
 }

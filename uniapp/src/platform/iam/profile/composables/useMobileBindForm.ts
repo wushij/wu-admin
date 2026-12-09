@@ -5,7 +5,7 @@ import {
   sendProfileMobileBindSmsCode,
   bindProfileMobile,
 } from '@/shared/iam/profile/api'
-import { getConfig } from '@/shared/site/api'
+import { useAppStore } from '@/shared/site/app.store'
 import { logger } from '@/shared/utils/logger'
 import { useUserStore } from '@/shared/session/user.store'
 import { sliderVerifyToRequest } from '@/platform/iam/shared/slider-captcha'
@@ -56,8 +56,10 @@ export function useMobileBindForm() {
       loading.value = true
     }
     try {
-      const [cfgRes, profileRes] = await Promise.all([getConfig(), getProfile()])
-      smsEnabled.value = cfgRes.data?.login?.smsEnabled === true
+      // 复用 app store 的公开配置，避免个人中心重复请求 /auth/config
+      const appStore = useAppStore()
+      const [, profileRes] = await Promise.all([appStore.ensurePublicConfigLoaded(), getProfile()])
+      smsEnabled.value = appStore.publicConfig?.login?.smsEnabled === true
       currentMobile.value = profileRes.data?.mobile || ''
       initialized = true
     } catch (e) {

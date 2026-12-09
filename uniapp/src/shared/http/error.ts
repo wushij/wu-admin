@@ -153,3 +153,38 @@ export function showGlobalErrorToast(message: string): void {
 export function markErrorToastShown(error: Error): void {
   ;(error as Error & { __toastShown?: boolean }).__toastShown = true
 }
+
+/**
+ * 判断该错误是否已经展示过提示。
+ *
+ * <p>业务错误由拦截器统一 toast 并用普通 Error 抛出（不带 response/config），
+ * 页面 catch 若不做这个判断就会把同一个错误再弹一次。</p>
+ */
+export function isErrorToastShown(error: unknown): boolean {
+  return !!(error && typeof error === 'object'
+    && (error as { __toastShown?: boolean }).__toastShown)
+}
+
+/**
+ * 提示「不经过网络层」的本地错误（如口令加密失败、安全公钥未就绪）。
+ *
+ * <p>两类错误必须跳过，否则会出现重复弹窗：</p>
+ * <ul>
+ *   <li>网络错误：已由 http 层统一 toast 并打标记；</li>
+ *   <li>已展示过的错误：业务错误（如「验证码错误」）由拦截器用普通 Error 抛出并打了
+ *       {@code __toastShown} 标记，页面 catch 再调用本方法就会弹第二次。</li>
+ * </ul>
+ */
+export function toastLocalError(error: unknown, fallback = '操作失败'): void {
+  if (!(error instanceof Error) || !error.message) {
+    return
+  }
+  if (isErrorToastShown(error)) {
+    return
+  }
+  const maybeHttp = error as { response?: unknown; config?: unknown }
+  if (maybeHttp.response || maybeHttp.config) {
+    return
+  }
+  uni.showToast({ title: error.message || fallback, icon: 'none' })
+}

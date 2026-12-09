@@ -123,6 +123,7 @@ public class DictTypeController {
     }
 
     @PutMapping("/restore")
+    @Log(title = "字典类型", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复字典类型")
     @RequirePermission(value = "system:dict:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
     public CommonResult<Boolean> restore(@RequestParam Long id) {
@@ -131,6 +132,7 @@ public class DictTypeController {
     }
 
     @DeleteMapping("/delete-permanent")
+    @Log(title = "字典类型", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除字典类型")
     @RequirePermission(value = "system:dict:delete", type = RequirePermission.Type.RECYCLE_DELETE)
     public CommonResult<Boolean> deletePermanent(@RequestParam Long id) {

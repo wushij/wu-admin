@@ -6,6 +6,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 
 /**
@@ -32,10 +34,7 @@ public final class SecurityPathRules {
 
     /** 等价于 {@code permitAll}：放行但仍执行过滤器（已登录时会刷新在线活跃时间） */
     private static final List<String> PERMIT_ALL_PATHS = List.of(
-            "/pay/notify/**",
-            // 蜜罐诱饵：必须匿名可达，否则扫描器只会拿到 401，陷阱永远不会被踩中。
-            // 该前缀下不得挂载任何真实业务接口，详见 HoneypotPaths。
-            HoneypotPaths.PREFIX_ANT
+            "/pay/notify/**"
     );
 
     /** 等价于 {@code requestMatchers(HttpMethod.GET, "/files/**").permitAll()} */
@@ -45,20 +44,95 @@ public final class SecurityPathRules {
             "/storage/files/**"
     );
 
+    /** 位于 /auth/** 下但需要登录态的受保护路径：须接受账号级风控封禁拦截 */
+    private static final List<String> AUTHENTICATED_AUTH_PATHS = List.of(
+            "/auth/info",
+            "/auth/ws-ticket",
+            "/auth/session-sign-init",
+            "/auth/profile",
+            "/auth/profile/**"
+    );
+
     private SecurityPathRules() {
+    }
+
+    /**
+     * 规范化请求路径：去除查询串、做安全百分号解码、剥离矩阵参数（{@code ;jsessionid=...}）、
+     * 折叠 {@code .} / {@code ..} 点段与连续斜杠，防止通过 {@code //api/auth/login}、
+     * {@code /auth/login;x=1}、{@code /files/../auth/login} 等形式绕过白名单与限流规则。
+     */
+    public static String normalizePath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) {
+            return "";
+        }
+        String path = rawPath;
+        int q = path.indexOf('?');
+        if (q >= 0) {
+            path = path.substring(0, q);
+        }
+        try {
+            path = UriUtils.decode(path, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ignored) {
+            // 非法百分号编码时保留原串继续执行路径段清洗
+        }
+        String[] segments = path.replace('\\', '/').split("/");
+        Deque<String> stack = new ArrayDeque<>();
+        for (String seg : segments) {
+            if (seg.isEmpty()) {
+                continue;
+            }
+            int semi = seg.indexOf(';');
+            String clean = semi >= 0 ? seg.substring(0, semi) : seg;
+            if (clean.isEmpty() || ".".equals(clean)) {
+                continue;
+            }
+            if ("..".equals(clean)) {
+                if (!stack.isEmpty()) {
+                    stack.removeLast();
+                }
+                continue;
+            }
+            stack.addLast(clean);
+        }
+        if (stack.isEmpty()) {
+            return "/";
+        }
+        StringBuilder sb = new StringBuilder(path.length());
+        for (String seg : stack) {
+            sb.append('/').append(seg);
+        }
+        return sb.toString();
+    }
+
+    /** 剥离 /api 上下文前缀，便于与无前缀的路由规则统一比对 */
+    public static String stripApiPrefix(String normalizedPath) {
+        if (!StringUtils.hasText(normalizedPath)) {
+            return "";
+        }
+        if ("/api".equals(normalizedPath)) {
+            return "/";
+        }
+        if (normalizedPath.startsWith("/api/")) {
+            return normalizedPath.substring(4);
+        }
+        return normalizedPath;
     }
 
     public static String resolvePath(HttpServletRequest request) {
         String servletPath = request.getServletPath();
         if (StringUtils.hasText(servletPath)) {
-            return servletPath;
+            return normalizePath(servletPath);
         }
         String uri = request.getRequestURI();
         String contextPath = request.getContextPath();
         if (StringUtils.hasText(contextPath) && uri != null && uri.startsWith(contextPath)) {
-            return uri.substring(contextPath.length());
+            return normalizePath(uri.substring(contextPath.length()));
         }
-        return uri == null ? "" : uri;
+        return uri == null ? "" : normalizePath(uri);
+    }
+
+    public static boolean isAuthenticatedAuthPath(String path) {
+        return matchesAny(AUTHENTICATED_AUTH_PATHS, stripApiPrefix(normalizePath(path)));
     }
 
     public static boolean isIgnored(String path) {

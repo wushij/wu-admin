@@ -5,7 +5,13 @@ import { login, getInfo, logout as logoutApi } from '@/shared/session/api'
 import type { LoginForm, MenuTreeNode, AuthInfo } from '@/shared/session/types'
 import { getToken, setToken, removeToken } from '@/shared/security/token'
 import { logger } from '@/shared/utils/logger'
-import { setSecurityConfig, requestSessionSignKey, resetSecurityConfig } from '@/shared/security/security-config'
+import {
+  getSecurityConfig,
+  isSessionAuthFailureError,
+  setSecurityConfig,
+  requestSessionSignKey,
+  resetSecurityConfig,
+} from '@/shared/security/security-config'
 import http from '@/shared/http/client'
 import { emitAppEvent } from '@/shared/contracts/events'
 
@@ -53,7 +59,20 @@ export const useUserStore = defineStore('user', () => {
   }
 
   const getUserInfo = async () => {
-    await initSessionKey()
+    const sec = getSecurityConfig()
+    if (!sec.sm3SignKey && !sec.sm4Key && (sec.sm3SignEnabled || sec.sm4EncryptEnabled)) {
+      try {
+        await requestSessionSignKey(http)
+      } catch (err) {
+        if (isSessionAuthFailureError(err)) {
+          throw err
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        await requestSessionSignKey(http)
+      }
+    } else {
+      await initSessionKey()
+    }
     const res = await getInfo()
     userInfo.value = {
       userId: res.data.userId,
@@ -72,17 +91,9 @@ export const useUserStore = defineStore('user', () => {
       await getUserInfo()
     } catch (error) {
       logger.error('刷新用户信息失败:', error)
-      const msg = error instanceof Error ? error.message : String(error || '')
-      // 满足以下任一条件均视为会话已失效，必须清理本地 Storage，打破死锁状态：
-      // 1. 明确的未授权或登录已过期错误
-      // 2. 要求具备登录态（会话密钥初始化在 Token 失效时的报错）
-      // 3. 冷启动恢复场景下（内存中尚无有效 userId）获取用户信息失败
-      const isSessionInvalid =
-        msg.includes('未授权') ||
-        msg.includes('登录已过期') ||
-        msg.includes('具备登录态') ||
-        userInfo.value.userId == null
-      if (isSessionInvalid) {
+      // 仅在明确鉴权/会话失效（401/400缺凭证/403会话不匹配）时清理本地 Token 打破死锁；
+      // 断网或 5xx 临时抖动绝不误删本地 Token 踢用户下线。
+      if (isSessionAuthFailureError(error)) {
         logout()
       }
       throw error

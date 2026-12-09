@@ -20,7 +20,7 @@ export function formatEventTypeName(type: string): string {
     case 'LOGIN_FAIL':
       return '登录失败'
     case 'CAPTCHA_FAIL':
-      return '滑块验证失败'
+      return '验证码失败'
     case 'CAPTCHA_ABUSE':
       return '滑块连续失败'
     case 'PERMISSION_DENIED':
@@ -31,6 +31,22 @@ export function formatEventTypeName(type: string): string {
       return '批量导出'
     case 'RISK_CHALLENGE':
       return '风控挑战'
+    case 'RATE_LIMIT':
+      return '触发限流拦截'
+    case 'CSRF_BLOCK':
+      return 'CSRF 跨站拦截'
+    case 'CRYPTO_TAMPER':
+      return '密文篡改拦截'
+    case 'CRYPTO_DOWNGRADE':
+      return '明文降级拦截'
+    case 'PATH_SCAN':
+      return '404 路径扫描'
+    case 'CODE_BRUTE_FORCE':
+      return '验证码爆破'
+    case 'MANUAL_BLOCK':
+      return '手动封禁主体'
+    case 'MANUAL_UNBLOCK':
+      return '手动解除封禁'
     default:
       return type || '未知事件'
   }
@@ -44,6 +60,7 @@ export function getEventTypeTagType(
     case 'UA_BLOCK':
     case 'CAPTCHA_FAIL':
     case 'LOGIN_FAIL':
+    case 'RATE_LIMIT':
       return 'warning'
     case 'ANTI_REPLAY':
     case 'SIGN_FAIL':
@@ -53,7 +70,15 @@ export function getEventTypeTagType(
     case 'PERMISSION_DENIED':
     case 'PAGE_SCAN':
     case 'BULK_EXPORT':
+    case 'CSRF_BLOCK':
+    case 'CRYPTO_TAMPER':
+    case 'CRYPTO_DOWNGRADE':
+    case 'PATH_SCAN':
+    case 'CODE_BRUTE_FORCE':
+    case 'MANUAL_BLOCK':
       return 'danger'
+    case 'MANUAL_UNBLOCK':
+      return 'success'
     case 'TIMESTAMP_INVALID':
     case 'BODY_TOO_LARGE':
     case 'RISK_CHALLENGE':
@@ -73,7 +98,7 @@ export function formatAction(action: string): string {
     case 'WARNING':
       return '安全告警'
     case 'BLOCKED':
-      return '已阻断(403)'
+      return '已拦截(阻断)'
     default:
       return action || '未知'
   }
@@ -119,5 +144,40 @@ export function formatPrincipalDisplayName(subject?: RiskSubjectVO | null): stri
     }
   }
   return subject.principal || ''
+}
+
+/** 格式化时间字符串（兼容 ISO T 分隔，统一去掉字母 T） */
+export function formatDateTimeDisplay(time?: string | null): string {
+  return time ? time.replace('T', ' ') : '-'
+}
+
+/** 格式化事件行中的主体标识（区分登录账号维度与匿名 IP 维度） */
+export function formatEventPrincipalLabel(
+  principal?: string | null,
+  ipaddr?: string | null,
+  username?: string | null,
+  nickname?: string | null,
+): {
+  isUser: boolean
+  label: string
+  subIp: string
+} {
+  const raw = (principal || '').trim()
+  const ip = (ipaddr || '').trim()
+  if (raw.startsWith('user:')) {
+    // 事件表只存 user:{id}，用户名由后端按用户中心批量回填；回填缺失（如用户已删除）时回退到 ID
+    const account = (username || '').trim() || (nickname || '').trim()
+    return {
+      isUser: true,
+      label: account || `账号 #${raw.slice(5)}`,
+      subIp: ip,
+    }
+  }
+  const cleanIp = raw.startsWith('ip:') ? raw.slice(3) : (ip || raw || '-')
+  return {
+    isUser: false,
+    label: cleanIp,
+    subIp: '',
+  }
 }
 

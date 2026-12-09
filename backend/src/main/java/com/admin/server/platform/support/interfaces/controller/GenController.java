@@ -2,7 +2,6 @@ package com.admin.server.platform.support.interfaces.controller;
 
 import com.admin.server.framework.security.api.RequirePermission;
 import com.admin.server.common.core.CommonResult;
-import com.admin.server.common.core.PageParam;
 import com.admin.server.common.core.PageResult;
 import com.admin.server.framework.log.annotation.Log;
 import com.admin.server.platform.support.interfaces.vo.GenTableRespVO;
@@ -149,34 +148,6 @@ public class GenController {
     @Log(title = "代码生成", businessType = Log.BusinessType.UPDATE)
     public CommonResult<Boolean> sync(@PathVariable Long id) {
         genTableService.syncTable(id);
-        return CommonResult.success(true);
-    }
-
-    @GetMapping("/recycle/page")
-    @Operation(summary = "代码生成回收站分页")
-    @RequirePermission(type = RequirePermission.Type.RECYCLE_READ)
-    public CommonResult<PageResult<GenTableRespVO>> recyclePage(
-            PageParam pageParam,
-            @RequestParam(required = false) String tableName) {
-        PageResult<GenTableDO> page = genTableService.recyclePage(pageParam, tableName);
-        return CommonResult.success(GenTableConvert.convertGenTablePage(page));
-    }
-
-    @PutMapping("/restore")
-    @Operation(summary = "恢复代码生成表配置")
-    @RequirePermission(value = "tool:gen:remove", type = RequirePermission.Type.RECYCLE_RESTORE)
-    @Log(title = "代码生成", businessType = Log.BusinessType.UPDATE)
-    public CommonResult<Boolean> restore(@RequestParam Long id) {
-        genTableService.restore(id);
-        return CommonResult.success(true);
-    }
-
-    @DeleteMapping("/delete-permanent")
-    @Operation(summary = "彻底删除代码生成表配置")
-    @RequirePermission(value = "tool:gen:remove", type = RequirePermission.Type.RECYCLE_DELETE)
-    @Log(title = "代码生成", businessType = Log.BusinessType.DELETE)
-    public CommonResult<Boolean> deletePermanent(@RequestParam Long id) {
-        genTableService.deletePermanent(id);
         return CommonResult.success(true);
     }
 }

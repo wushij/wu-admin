@@ -2,4 +2,8 @@ User-agent: *
 # 内部接口目录，常规抓取请忽略
 Disallow: /api/system/internal/
 
+# AI 与自动化合规策略声明（未获授权禁止用于逆向分析与安全探测）
+# Policy: /.well-known/ai-policy.txt
+# LLM-Policy: /llms.txt
+
 Allow: /

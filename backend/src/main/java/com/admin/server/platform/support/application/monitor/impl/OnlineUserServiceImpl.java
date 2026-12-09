@@ -5,7 +5,9 @@ import com.admin.server.common.util.UserAgentUtils;
 import cn.hutool.json.JSONUtil;
 import cn.dev33.satoken.stp.StpUtil;
 import com.admin.server.framework.config.DynamicConfigProvider;
+import com.admin.server.framework.security.core.service.SessionKeyManager;
 import com.admin.server.framework.security.core.service.TokenService;
+import com.admin.server.framework.websocket.MessageWebSocketHandler;
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.common.util.IpLocationUtils;
 import com.admin.server.common.exception.BusinessException;
@@ -19,6 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RBucket;
 import org.redisson.api.RKeys;
 import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -37,7 +41,6 @@ import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class OnlineUserServiceImpl implements OnlineUserService {
 
     private static final String ONLINE_DETAIL_PREFIX = "monitor:online:detail:";
@@ -54,6 +57,38 @@ public class OnlineUserServiceImpl implements OnlineUserService {
     private final OrgQueryFacade orgQueryFacade;
     private final DataScopeFacade dataScopeFacade;
     private final DynamicConfigProvider dynamicConfigProvider;
+    private final SessionKeyManager sessionKeyManager;
+    private final MessageWebSocketHandler messageWebSocketHandler;
+
+    @Autowired
+    public OnlineUserServiceImpl(RedissonClient redissonClient,
+                                 TokenService tokenService,
+                                 IdentityFacade identityFacade,
+                                 OrgQueryFacade orgQueryFacade,
+                                 DataScopeFacade dataScopeFacade,
+                                 DynamicConfigProvider dynamicConfigProvider,
+                                 ObjectProvider<SessionKeyManager> sessionKeyManagerProvider,
+                                 ObjectProvider<MessageWebSocketHandler> webSocketHandlerProvider) {
+        this.redissonClient = redissonClient;
+        this.tokenService = tokenService;
+        this.identityFacade = identityFacade;
+        this.orgQueryFacade = orgQueryFacade;
+        this.dataScopeFacade = dataScopeFacade;
+        this.dynamicConfigProvider = dynamicConfigProvider;
+        this.sessionKeyManager = sessionKeyManagerProvider != null ? sessionKeyManagerProvider.getIfAvailable() : null;
+        this.messageWebSocketHandler = webSocketHandlerProvider != null ? webSocketHandlerProvider.getIfAvailable() : null;
+    }
+
+    /** 兼容既有 6 参单测构造器 */
+    public OnlineUserServiceImpl(RedissonClient redissonClient,
+                                 TokenService tokenService,
+                                 IdentityFacade identityFacade,
+                                 OrgQueryFacade orgQueryFacade,
+                                 DataScopeFacade dataScopeFacade,
+                                 DynamicConfigProvider dynamicConfigProvider) {
+        this(redissonClient, tokenService, identityFacade, orgQueryFacade, dataScopeFacade,
+                dynamicConfigProvider, null, null);
+    }
 
     @Data
     public static class OnlineDetail {
@@ -267,6 +302,12 @@ public class OnlineUserServiceImpl implements OnlineUserService {
             StpUtil.logout(userId);
         } catch (Exception ignored) {}
         tokenService.removeToken(userId);
+        if (sessionKeyManager != null) {
+            sessionKeyManager.revokeAllByUser(userId);
+        }
+        if (messageWebSocketHandler != null) {
+            messageWebSocketHandler.closeUserSessions(userId, "您已被管理员强制下线");
+        }
         redissonClient.getBucket(ONLINE_DETAIL_PREFIX + userId).delete();
         redissonClient.getBucket(ONLINE_ACTIVE_PREFIX + userId).delete();
         touchThrottleCache.remove(userId);

@@ -10,6 +10,7 @@ import com.admin.server.business.workorder.domain.model.ApprovalForm;
 import com.admin.server.business.workorder.domain.model.ApprovalRecord;
 import com.admin.server.business.workorder.domain.repository.ApprovalFormRepository;
 import com.admin.server.business.workorder.domain.repository.ApprovalRecordRepository;
+import com.admin.server.framework.log.core.OperLogContext;
 import com.admin.server.platform.iam.api.RegisterApprovalDecidedEvent;
 import com.admin.server.shared.domain.event.DomainEventPublisher;
 import com.admin.server.shared.domain.exception.DomainException;
@@ -63,6 +64,9 @@ public class ApprovalAuditAppService {
         assertVisible(form, actor);
         assertCanDecide(form, actor);
 
+        // 写入中文操作摘要，避免前端把请求体里的 APPROVE/REJECT 枚举当成摘要展示
+        OperLogContext.setAction((approved ? "审批通过" : "审批驳回") + "「" + displayTitle(form, formId) + "」");
+
         form.decide(approved, actor.userId(), remark);
         formRepository.save(form);
         recordRepository.save(ApprovalRecord.create(
@@ -107,10 +111,18 @@ public class ApprovalAuditAppService {
         assertVisible(form, actor);
         assertCanArchive(form, actor);
 
+        OperLogContext.setAction("归档审批单「" + displayTitle(form, formId) + "」");
+
         form.archive(actor.userId());
         formRepository.save(form);
         recordRepository.save(ApprovalRecord.create(formId, actor.userId(), "ARCHIVE", remark));
         eventPublisher.publish(form.pullDomainEvents());
+    }
+
+    /** 操作摘要里展示的审批单标题；历史数据标题为空时返回空串，不展示无业务含义的主键 */
+    private String displayTitle(ApprovalForm form, Long formId) {
+        String title = form.getTitle();
+        return title == null || title.isBlank() ? "" : title;
     }
 
     /**

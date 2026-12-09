@@ -7,7 +7,7 @@
 [![GitHub Repo](https://img.shields.io/badge/GitHub-wushij%2Fwu--admin-181717?style=flat-square&logo=github)](https://github.com/wushij/wu-admin)
 [![Gitee Repo](https://img.shields.io/badge/Gitee-wusj17%2Fwu--admin-C71D23?style=flat-square&logo=gitee)](https://gitee.com/wusj17/wu-admin)
 [![Online Demo](https://img.shields.io/badge/Demo-wushij.com-0078D4?style=flat-square&logo=googlechrome)](https://wushij.com)
-[![Version](https://img.shields.io/badge/Version-2.0.0-6366F1?style=flat-square)](README.md)
+[![Version](https://img.shields.io/badge/Version-2.0.1-6366F1?style=flat-square)](README.md)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-6DB33F?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
 [![JDK](https://img.shields.io/badge/JDK-17-ED8B00?style=flat-square&logo=openjdk)](https://openjdk.org)
 [![MyBatis Plus](https://img.shields.io/badge/MyBatis%20Plus-3.5.18-1B6B93?style=flat-square)](https://baomidou.com)
@@ -73,7 +73,7 @@
 - **国密 SM2 非对称加密与动态会话信封**：登录/改密等敏感凭据默认由服务端下发的 SM2 公钥加密传输（`sm2:` 前缀 C1C3C2 密文），私钥仅存服务端、支持密钥版本轮换；客户端在内存闭包内生成的临时会话密钥亦通过 SM2 信封安全协商（`Sm2EnvelopeService`），F5 刷新自动重新协商，密钥永不落盘。
 - **国密 SM4-GCM 全链路报文加密**：支持对 API 请求载荷与响应报文执行标准 **SM4-GCM（AEAD）** 认证加密（`IV[12] + Ciphertext + Tag[16]`），严格遵循 **Fail-Closed** 策略——认证 Tag 校验失败即拒绝请求，不做 CBC/ECB 降级。
 - **HMAC-SM3 数字签名 + 时间戳与防重放**：通过 `X-Timestamp`（5 分钟滑动时间窗）、`X-Nonce`（Redis 查重一次性随机数防重放）与 `X-Signature`（`HMAC-SM3` 对请求签名，`Encrypt-then-Sign`）构建防篡改、防过期、防重放防线。
-- **SM3-KDF 口令散列与字段级透明加密**：用户口令采用国密 **SM3-KDF**（`Sm3PasswordEncoder`，16 字节随机盐 + 10,000 轮迭代）散列存储，同时无缝兼容存量 BCrypt 口令并在登录成功时静默升级；敏感业务字段通过 `Sm4TypeHandler` 自动加密落库，结合 `BlindIndexService` 盲索引支持密文精确检索。
+- **PBKDF2-HMAC-SM3 口令散列与字段级透明加密**：用户口令采用标准国密 **PBKDF2-HMAC-SM3**（`Sm3PasswordEncoder` v2，16 字节随机盐 + 150,000 轮迭代，配登录防时序枚举占位散列）存储，无缝兼容存量 v1 与 BCrypt 口令并在登录成功时静默升级；敏感业务字段通过 `Sm4TypeHandler` 自动加密落库，结合 `BlindIndexService` 盲索引支持密文精确检索。
 - **多层显式门禁与动态风控闭环**：`AntiBotGateFilter`（全路径 IP 封禁、爬虫 UA 拦截、蜜罐诱饵与行为风险评分自动封禁）、`CsrfOriginFilter`（写操作 Origin/Referer 同源校验）与 `RequestRateLimitFilter`（Redis 滑动窗口限流），全面防御 CSRF 与暴力探测。
 
 ### 登录入口
@@ -132,9 +132,9 @@
 
 ![PC 文件管理](screenshots/pc-file-list.png)
 
-> **统一多引擎对象存储与 14 类回收站**：
+> **统一多引擎对象存储与 12 类回收站**：
 > - `RoutingFileStorageService` 支持 **本地磁盘 / MinIO / 腾讯云 COS / 阿里云 OSS** 四引擎热切换，保存前自动执行连通性测试、失败回滚。
-> - `sys_file` 记录文件历史引擎与 Bucket，读取优先当前引擎、未命中跨引擎自动回退，删除按历史引擎精确路由；`/api/storage/files/{bucket}/**` 提供图片直出与音视频 Range 断点续传，配合涵盖 **14 类软删数据** 的统一回收中心一键还原或彻底清理。
+> - `sys_file` 记录文件历史引擎与 Bucket，读取优先当前引擎、未命中跨引擎自动回退，删除按历史引擎精确路由；`/api/storage/files/{bucket}/**` 提供图片直出与音视频 Range 断点续传，配合涵盖 **12 类软删数据** 的统一回收中心一键还原或彻底清理。
 
 ---
 
@@ -196,7 +196,7 @@
 
 **后端（Spring Boot 3）**
 - Spring Boot **3.5.16** · JDK **17** · Sa-Token **1.46.0**（登录态 + `@RequirePermission` AOP 细粒度鉴权）
-- MyBatis Plus **3.5.18** · Druid **1.2.28** · Flyway（版本化迁移）· Redis **7.4** + Redisson **3.52.0**
+- MyBatis Plus **3.5.18** · Druid **1.2.28** · Flyway（已引入，当前关闭自动迁移）· Redis **7.4** + Redisson **3.52.0**
 - BouncyCastle **1.86**（SM2 / HMAC-SM3 / SM3-KDF / SM4-GCM 国密算法全栈支撑）
 - MinIO Java SDK **9.0.4**（S3 兼容通道支持 MinIO / 阿里云 OSS / 腾讯云 COS）· OkHttp **5.5.1**
 - Apache PDFBox **3.0.2** · Apache POI **5.3.0**（AI 知识库与对话附件 PDF/Office 文档正文解析）
@@ -280,23 +280,25 @@
 
 ### 1. 初始化数据库
 
-后端已接入 Flyway 版本化迁移，**启动应用即自动建表与注入基线数据**，无需手工导入全量脚本：
+当前 `spring.flyway.enabled: false`，启动过程不执行任何 DDL，表结构由 `sql/` 目录脚本手工初始化：
 
 ```bash
-# 1）先创建空库（Flyway 只负责库内对象，不负责建库）
+# 1）创建空库
 mysql -u root -p -e "CREATE DATABASE \`wu-admin\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 
-# 2）启动后端，Flyway 自动执行 V1 基线（48 张表 + 初始数据）
-cd backend && mvn spring-boot:run -DskipTests
+# 2）导入基线（本地开发用 dev，生产用 prod）
+mysql -u root -p wu-admin < sql/admin_platform_dev.sql
+# 生产环境：
+# mysql -u wuadmin -p wuadmin < sql/admin_platform_prod.sql
 ```
 
 | 场景 | 行为 |
 | --- | --- |
-| 全新空库 | 自动执行 `db/migration/V1__baseline_schema.sql`（48 张表 + 初始数据） |
-| 已有库（无 `flyway_schema_history`） | 自动 baseline 到 V1，**不会**重复执行 DROP/CREATE，仅执行 V2 之后的增量 |
-| 后续结构变更 | 在 `backend/src/main/resources/db/migration/` 新增 `V2__xxx.sql`，启动自动执行 |
+| 全新空库 | 手工导入 `sql/admin_platform_dev.sql`（本地）或 `sql/admin_platform_prod.sql`（生产），各含 48 张表与初始数据 |
+| 已有库升级 | 按编号顺序执行 `sql/migration/` 下尚未执行过的增量脚本 |
+| 后续结构变更 | 在 `sql/migration/` 新增 `addNN_xxx.sql`，发布时手工执行 |
 
-> `sql/admin_platform_dev.sql`、`sql/admin_platform_prod.sql` 保留作为手工初始化/灾难恢复快照；`sql/migration/` 下的历史脚本已归档，新变更统一走 Flyway。
+> `backend/src/main/resources/db/migration/` 下的 Flyway 脚本当前仅作历史归档，不会被自动执行；如需改为启动自动迁移，把 `application.yml` 中的 `spring.flyway.enabled` 改回 `true`，并确认数据库账号具备 `performance_schema.user_variables_by_thread` 的 SELECT 权限。
 
 ### 2. 启动 Redis
 
@@ -310,7 +312,7 @@ cd backend
 $env:SPRING_PROFILES_ACTIVE='dev'
 mvn spring-boot:run -DskipTests
 
-# 生产（prod，库 wuadmin，需通过环境变量注入国密密钥与数据库/Redis 密码）
+# 生产（prod，库 wuadmin，口令与国密密钥由 config/application-prod.yml 或环境变量提供）
 mvn spring-boot:run -DskipTests
 # 或打包：mvn clean package -DskipTests → java -jar backend.jar
 ```
@@ -387,7 +389,7 @@ wu-admin/
 │       │   └── shared/            # 共享内核（AggregateRoot/ValueObject/DomainEvent）
 │       ├── main/resources/
 │       │   ├── application.yml / application-dev.yml / application-prod.yml
-│       │   ├── db/migration/      # Flyway 数据库迁移脚本（V1__baseline_schema.sql 等）
+│       │   ├── db/migration/      # Flyway 迁移脚本（当前仅归档，未自动执行）
 │       │   └── templates/         # Velocity 代码生成模板
 │       └── test/java/             # JUnit 5 + ArchUnit 单元测试
 ├── frontend/                      # Vue 3 + TypeScript PC 前端
@@ -431,17 +433,52 @@ wu-admin/
 
 ## ⚙ 配置说明
 
-### 环境变量与生产安全密钥
+### 生产配置与安全密钥（config/application-prod.yml）
 
-生产环境（`application-prod.yml`）强制要求通过环境变量注入国密体系密钥，缺任意一项启动即快速失败：
+生产环境的数据库/Redis 口令与国密密钥**不写入仓库，也不写入 jar**，而是放在服务器上 jar 同目录的 `config/application-prod.yml`。Spring Boot 默认会加载 `file:./config/` 下的配置文件，且优先级高于 jar 内同名配置，因此该文件只需写要覆盖的项，其余沿用 jar 内默认值。
 
-| 环境变量 | 用途说明 |
-|----------|----------|
-| `WU_SECURITY_SM2_KEY_VERSION` | 当前 SM2 密钥版本号（默认 `1`） |
-| `WU_SECURITY_SM2_PUBLIC_KEY` / `WU_SECURITY_SM2_PRIVATE_KEY` | 登录口令与动态会话信封加密 SM2 密钥对 |
-| `WU_SECURITY_DB_STORAGE_KEY` / `WU_SECURITY_DB_ENCRYPT_ENABLED` | 数据库敏感字段 SM4 透明加解密密钥与开关 |
-| `WU_SECURITY_SEARCH_INDEX_KEY` | 加密字段盲索引（`BlindIndexService`）派生密钥 |
-| `WU_SECURITY_FILE_STORAGE_KEY` / `WU_SECURITY_FILE_ENCRYPT_ENABLED` | 存储文件加密密钥与开关 |
+**部署步骤**（宝塔 Java 项目 / systemd 通用）：
+
+方式一：执行初始化脚本（自动创建目录、生成满熵随机密钥并设好权限；已存在时拒绝覆盖）
+
+```bash
+# 推荐通过环境变量直接传入口令（Redis 无密码可传 WU_REDIS_PASSWORD=''），也可生成后再编辑替换占位符
+WU_DB_PASSWORD='你的MySQL密码' WU_REDIS_PASSWORD='你的Redis密码' bash scripts/init-prod-config.sh
+```
+
+方式二：手工放置
+
+```bash
+mkdir -p /www/server/wuadmin/config
+chmod 700 /www/server/wuadmin/config
+# 参考 scripts/init-prod-config.sh 中的 YAML 模板填写口令与随机密钥
+vi /www/server/wuadmin/config/application-prod.yml
+chown -R www:www /www/server/wuadmin/config
+chmod 600 /www/server/wuadmin/config/application-prod.yml
+```
+
+**三个硬性前提**：
+
+1. **进程工作目录必须是 jar 所在目录**（systemd 配 `WorkingDirectory=/www/server/wuadmin`；宝塔 Java 项目默认满足）。`file:./config/` 是相对进程工作目录，不是 jar 文件路径。
+2. **目录权限 700、文件权限 600、属主均为运行用户（`www:www`）**，否则进程进不去目录或读不到配置。
+3. **若旧部署仍用 systemd `EnvironmentFile=.../backend.env`，必须移除该行**。Spring 属性优先级为「环境变量 > 外部 config 文件」，残留的环境变量会覆盖 yml，表现为「改了配置不生效」。
+
+**必填项**：
+
+| 配置键 | 说明 |
+|--------|------|
+| `spring.datasource.password` | MySQL 口令；数据库不在本机时同时配置 `url` / `username` |
+| `spring.data.redis.password` | Redis 口令；未设密码时写空字符串 `""` |
+| `app.security.crypto.db-storage-key` | 数据库敏感字段 SM4 密钥，长度 ≥ 16 字节（推荐 `openssl rand -hex 32`，超长自动 SM3 归一化为 16 字节） |
+| `app.security.crypto.search-index-key` | 加密字段盲索引（`BlindIndexService`）派生密钥，prod 启动强校验 |
+| `app.security.crypto.file-storage-key` | 文件落盘加密密钥，长度 ≥ 16 字节（推荐 `openssl rand -hex 32`）；默认开启，缺失即启动失败 |
+| `app.security.crypto.sm2.private-key` | 数字信封与日志链锚 SM2 私钥（64 位 Hex），prod 启动强校验；`public-key` 留空即可由私钥自动推导 |
+
+可选：`ai-model-key`（AI 模型 API Key 加密）、`sm2.sign-private-key`（链锚签名与解密私钥分用）。文件落盘加密默认开启（`file-encrypt-enabled: true`），存量明文由魔数嗅探兼容；仅在需要回滚时显式关闭。
+
+> 环境变量方式仍然保留（`WU_DB_PASSWORD`、`WU_REDIS_PASSWORD`、`WU_SECURITY_*` 等），适合容器化或临时覆盖，但优先级高于外置文件；生产环境二选一，不要同时维护两套。
+
+> `scripts/init-prod-config.sh` 本身不含任何真实口令与密钥，仅在首次部署时动态生成全新随机密钥；执行后生成的 `/www/server/wuadmin/config/application-prod.yml` 请务必离线备份，严禁提交到任何仓库。
 
 ### 移动端 uni-app 环境变量
 

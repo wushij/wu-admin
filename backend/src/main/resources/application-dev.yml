@@ -16,13 +16,17 @@ spring:
 # 国密加密体系：本地开发使用固定演示密钥，便于重启后历史密文仍可解密。
 # 生产环境严禁使用这里的任何值，必须通过环境变量注入（见 application-prod.yml）。
 app:
-  # 本地开发允许的前端来源（Web 3000/3001 / 移动端 H5 5174）
+  # 本地开发允许的前端来源（Web 3000/3001 / 移动端 H5 5174，含局域网真机调试内网 IP 段）
   cors:
-    allowed-origins: "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:5174,http://127.0.0.1:5174"
+    allowed-origins: "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:5174,http://127.0.0.1:5174,http://10.*:3000,http://10.*:3001,http://10.*:5174,http://192.168.*:3000,http://192.168.*:3001,http://192.168.*:5174,http://172.*:3000,http://172.*:3001,http://172.*:5174"
   security:
     crypto:
       # 数据库 PII 字段（手机号/邮箱）加密密钥，必须恰好 16 字节
       db-storage-key: "dev-db-key-16byte"
+      # 平台主密钥 KEK（仅本地开发固定值）：封装 sys_security_key_version.key_material
+      master-kek: "9b83153dfb088174bfea03529c11e39b5b955b165c74906a9cd0ef8461f7c474"
+      # 系统配置敏感字段加密密钥（仅本地开发固定值）：与 db-storage-key 用途分离
+      config-storage-key: "48989b891b07211a1228e5357feab8eae0b0e05d780fc0ba3b7c998fb0a972af"
       # SM3-HMAC 盲索引密钥，用于加密字段的精确检索
       search-index-key: "dev-search-index-key-for-local-only"
       # 是否启用数据库字段加密：本地默认开启，与生产保持同一套加密链路，
@@ -30,11 +34,16 @@ app:
       db-encrypt-enabled: true
       # 文件落盘加密密钥：一密钥一用途，严禁复用数据库字段密钥
       file-storage-key: "dev-file-storage-key-2026"
+      # AI 模型 API Key 落库加密专用密钥：同样一密钥一用途
+      ai-model-key: "dev-ai-model-key-for-local-only"
       # 是否启用文件落盘加密：本地开启，验证上传/下载/Range 全链路
       file-encrypt-enabled: true
       sm2:
         key-version: 1
         private-key: "f3e950599fae0ad30cd295371d4c5e824ef7bb8ca57759fd9bb06d5cc842b24a"
+        # 日志链锚签名专用私钥（仅本地开发固定值）：实现签密分离
+        sign-private-key: "f4e7156642bad9927955c35324365a083d07d31aa076071b9fc35e3fafb1c923"
+        sign-key-version: 1
         public-key: "04734d163c183106a53c69c79b7dcc4f37e109f20d5657f4d187cd0630261ff08c48338ecb11fa455228e87d1d868ad9dd0dafbb81a17147747c8d44b5ed2cdad3"
         envelope-ttl-ms: 300000
 

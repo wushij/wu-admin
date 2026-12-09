@@ -113,4 +113,34 @@ describe('AI Markdown 数学公式渲染与纯文本兜底（对齐 EduMind）',
     // 链接完整保留查询参数
     expect(doc.querySelector('a')?.getAttribute('href')).toBe('https://example.com?a=1&b=2')
   })
+
+  it('超过 20KB 的超长代码块与未知语言代码块应跳过 hljs 渲染，安全转义防 ReDoS 卡死', () => {
+    const hugeBash = `echo "start"\n${'a=1; '.repeat(5000)}<img src=x onerror=alert(1)>`
+    expect(hugeBash.length).toBeGreaterThan(20_000)
+
+    const sample = [
+      '```bash',
+      hugeBash,
+      '```',
+      '',
+      '```unknownlang',
+      'plain line <script>alert(1)</script>',
+      '```',
+    ].join('\n')
+
+    const start = performance.now()
+    const html = renderChatMarkdown(sample)
+    const elapsedMs = performance.now() - start
+    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html')
+
+    // 超大代码块直接转义输出，无 hljs- 语法 span 节点，且耗时极短
+    const pres = doc.querySelectorAll('pre.hljs')
+    expect(pres).toHaveLength(2)
+    expect(pres[0].querySelectorAll('[class^="hljs-"]')).toHaveLength(0)
+    expect(pres[1].querySelectorAll('[class^="hljs-"]')).toHaveLength(0)
+    expect(pres[0].textContent).toContain('echo "start"')
+    expect(pres[1].textContent).toContain('<script>alert(1)</script>')
+    expect(doc.querySelectorAll('script, img')).toHaveLength(0)
+    expect(elapsedMs).toBeLessThan(2000)
+  })
 })

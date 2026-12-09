@@ -119,6 +119,9 @@ const DEFAULTS = {
     riskBehaviorEnabled: true,
     riskPageScanThreshold: 8,
     riskExportThreshold: 5,
+    riskPathScanThreshold: 15,
+    riskIpWhitelist: '',
+    riskCustomUaKeywords: '',
     riskAlertWebhook: '',
   },
   sms: {
@@ -441,7 +444,8 @@ export function useConfigDraft() {
       }
       checkDirty()
       siteStore.setDisableDevtool(draft.security.disableDevtool)
-      await siteStore.loadConfig()
+      // 保存后必须拿服务端最新值，绕过 store 的内存复用
+      await siteStore.loadConfig(true)
       ElMessage.success(
         devtoolChanged
           ? '保存成功，配置已生效；「禁止前端调试」已变更，请刷新页面后生效'

@@ -81,7 +81,9 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
     @Mock
     private com.admin.server.platform.messaging.api.EmailFacade emailFacade;
     @Mock
-    private org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
+    private com.admin.server.framework.security.core.service.SessionKeyManager sessionKeyManager;
+    @Mock
+    private com.admin.server.platform.security.api.SecurityFacade securityFacade;
 
     /**
      * 生产类已改为构造器注入。此处显式构造而不是用 {@code @InjectMocks}：
@@ -111,7 +113,10 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
                 verificationCodeGuard,
                 blindIndexService,
                 sm3PasswordEncoder,
-                stringRedisTemplate);
+                sessionKeyManager,
+                securityFacade);
+
+        when(securityFacade.isPrincipalBlocked(anyString())).thenReturn(false);
 
         when(authConfigPort.getLoginPerIpMinute()).thenReturn(0);
         when(authConfigPort.isCaptchaEnabled()).thenReturn(false);
@@ -247,7 +252,74 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
     }
 
     @Test
-    @DisplayName("loginBySms：手机号未绑定账号")
+    @DisplayName("register：同名软删除账号重注册必须归档旧用户名并分配全新 user_id，严禁 restoreById 复用旧 ID")
+    void register_reRegisterDeletedUsernameAllocatesFreshUserId() {
+        when(authConfigPort.isRegisterEnabled()).thenReturn(true);
+        when(authConfigPort.getRegisterPerIpMinute()).thenReturn(0);
+        when(authConfigPort.getRegisterMinPasswordLength()).thenReturn(6);
+        when(authConfigPort.isRegisterCaptchaEnabled()).thenReturn(false);
+        when(authConfigPort.isRegisterNeedAudit()).thenReturn(false);
+        when(authConfigPort.getRegisterDefaultRoleCode()).thenReturn("default");
+
+        UserDO deletedOld = ServiceTestFixtures.user(99L, "bob", 1);
+        deletedOld.setDeleted(1);
+        when(userMapper.selectByUsernameRaw("bob")).thenReturn(deletedOld);
+        when(userMapper.archiveDeletedUsername(eq(99L), argThat(name -> name.startsWith("bob_del_99_"))))
+                .thenReturn(1);
+        when(passwordEncoder.encode("secret123")).thenReturn("$sm3$enc");
+        when(roleMapper.selectOne(MybatisMockMatchers.anyLambdaQueryWrapper())).thenReturn(null);
+        doAnswer(inv -> {
+            UserDO u = inv.getArgument(0);
+            u.setId(200L);
+            return 1;
+        }).when(userMapper).insert(any(UserDO.class));
+
+        RegisterReqVO req = new RegisterReqVO();
+        req.setUsername("bob");
+        req.setPassword("secret123");
+
+        assertFalse(authService.register(req, "127.0.0.1"));
+        verify(userMapper, never()).restoreById(anyLong());
+        verify(userMapper).archiveDeletedUsername(eq(99L), anyString());
+        verify(userMapper).insert(argThat((UserDO u) -> "bob".equals(u.getUsername())));
+    }
+
+    @Test
+    @DisplayName("sendSmsCode：滑块校验必须前置到查库之前，未绑定手机号静默返回不泄露存在性")
+    void sendSmsCode_sliderBeforeDbLookupAndSilentOnUnbound() {
+        when(authConfigPort.isSmsEnabled()).thenReturn(true);
+        when(authConfigPort.isSmsLoginEnabled()).thenReturn(true);
+        when(authConfigPort.getSmsSendIntervalSeconds()).thenReturn(0);
+        when(authConfigPort.getSmsPerIpMinute()).thenReturn(0);
+        when(authConfigPort.getSmsPerPhoneDaily()).thenReturn(0);
+        when(authConfigPort.getSmsPerIpDaily()).thenReturn(0);
+        when(authConfigPort.isSmsLoginSliderCaptchaEnabled()).thenReturn(true);
+        when(sliderCaptchaService.verifyAndConsume("u1", "bad", "sms", "127.0.0.1"))
+                .thenReturn("滑块校验失败");
+
+        com.admin.server.platform.iam.interfaces.vo.SmsCodeReqVO req = new com.admin.server.platform.iam.interfaces.vo.SmsCodeReqVO();
+        req.setPhone("13900139000");
+        req.setUuid("u1");
+        req.setCode("bad");
+
+        BusinessException sliderEx = assertThrows(BusinessException.class,
+                () -> authService.sendSmsCode(req, "127.0.0.1"));
+        assertEquals("滑块校验失败", sliderEx.getMessage());
+        verify(userMapper, never()).selectOne(any());
+
+        // 滑块通过但手机号未绑定：不得抛“未绑定”泄露账号存在性，也不得调用短信网关
+        when(sliderCaptchaService.verifyAndConsume("u2", "ok", "sms", "127.0.0.1")).thenReturn(null);
+        when(blindIndexService.generateCandidates("13900139000")).thenReturn(java.util.List.of("hash-1"));
+        when(userMapper.selectOne(MybatisMockMatchers.anyLambdaQueryWrapper())).thenReturn(null);
+        req.setUuid("u2");
+        req.setCode("ok");
+
+        assertDoesNotThrow(() -> authService.sendSmsCode(req, "127.0.0.1"));
+        verify(smsFacade, never()).sendCode(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("loginBySms：未绑定手机号且验证码错误时返回统一提示，不泄露账号存在性")
     void loginBySms_phoneNotBound() {
         when(authConfigPort.isSmsLoginEnabled()).thenReturn(true);
         when(authConfigPort.isSmsEnabled()).thenReturn(true);
@@ -261,7 +333,8 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
                 () -> authService.loginBySms(req, "127.0.0.1", "JUnit"));
 
         assertEquals(400, ex.getCode());
-        assertTrue(ex.getMessage().contains("未绑定"));
+        assertFalse(ex.getMessage().contains("未绑定"), "不得在登录响应中暴露手机号未绑定状态");
+        assertTrue(ex.getMessage().contains("验证码错误"));
     }
 
     @Test
@@ -353,6 +426,49 @@ class AuthServiceImplTest extends MybatisLambdaTestBase {
 
         assertTrue(authService.verifySmsCode(req));
         verify(smsFacade).verifyCode("13800138000", "654321");
+    }
+
+    @Test
+    @DisplayName("loginByAccount：已被风控封禁的账号直接拒绝登录（403）")
+    void loginByAccount_rejectsRiskBlockedAccount() {
+        UserDO user = ServiceTestFixtures.user(77L, "alice", 1);
+        user.setPassword("$2a$10$encoded");
+        when(authConfigPort.getLoginPerIpMinute()).thenReturn(0);
+        when(authConfigPort.isCaptchaEnabled()).thenReturn(false);
+        when(userMapper.selectOne(MybatisMockMatchers.anyLambdaQueryWrapper())).thenReturn(user);
+        when(passwordEncoder.matches("secret", "$2a$10$encoded")).thenReturn(true);
+        when(securityFacade.isPrincipalBlocked("user:77")).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> authService.loginByAccount(loginReq("alice", "secret"), "10.0.0.2", "JUnit"));
+
+        assertEquals(403, ex.getCode());
+        assertTrue(ex.getMessage().contains("临时限制"));
+    }
+
+    @Test
+    @DisplayName("loginByAccount：图形验证码使用 getAndDelete 一次即毁，输错时记录 CAPTCHA_FAIL")
+    void loginByAccount_imageCaptchaAtomicConsumeAndScoresOnFailure() {
+        when(authConfigPort.getLoginPerIpMinute()).thenReturn(0);
+        when(authConfigPort.isCaptchaEnabled()).thenReturn(true);
+        when(authConfigPort.getCaptchaType()).thenReturn("image");
+
+        @SuppressWarnings("unchecked")
+        RBucket<String> captchaBucket = mock(RBucket.class);
+        when(redissonClient.<String>getBucket("captcha:uuid-1")).thenReturn(captchaBucket);
+        when(captchaBucket.getAndDelete()).thenReturn("ABCD");
+
+        LoginReqVO req = loginReq("alice", "secret");
+        req.setUuid("uuid-1");
+        req.setCode("WXYZ");
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> authService.loginByAccount(req, "10.0.0.3", "JUnit"));
+
+        assertEquals(400, ex.getCode());
+        verify(captchaBucket).getAndDelete();
+        verify(securityFacade).addRisk(eq("10.0.0.3"), eq("10.0.0.3"), eq(3),
+                eq("CAPTCHA_FAIL"), eq("WARNING"), eq("/auth/login"), eq("POST"), any(), contains("图形验证码"));
     }
 
     private static LoginReqVO loginReq(String username, String password) {

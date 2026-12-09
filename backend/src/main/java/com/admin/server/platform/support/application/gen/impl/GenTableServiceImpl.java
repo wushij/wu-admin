@@ -4,8 +4,6 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.io.IoUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.server.common.exception.BusinessException;
-import com.admin.server.common.core.PageParam;
-import com.admin.server.common.core.PageResult;
 import com.admin.server.common.util.BeanMappingUtils;
 import com.admin.server.platform.support.infrastructure.persistence.po.DatabaseColumnVO;
 import com.admin.server.platform.support.infrastructure.persistence.po.DatabaseTableVO;
@@ -223,44 +221,13 @@ public class GenTableServiceImpl implements GenTableService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteTable(Long[] ids) {
         for (Long id : ids) {
-            int rows = genTableMapper.softDeleteById(id);
-            if (rows == 0) {
-                throw new BusinessException("表配置不存在或已删除");
+            GenTableDO table = genTableMapper.selectById(id);
+            if (table == null) {
+                throw new BusinessException("表配置不存在");
             }
+            genTableColumnMapper.deleteByTableId(id);
+            genTableMapper.deletePhysicalById(id);
         }
-    }
-
-    @Override
-    public PageResult<GenTableDO> recyclePage(PageParam pageParam, String tableName) {
-        Page<GenTableDO> page = new Page<>(pageParam.getPageNo(), pageParam.getPageSize());
-        Page<GenTableDO> deletedPage = (Page<GenTableDO>) genTableMapper.selectDeletedPage(page, tableName);
-        return PageResult.of(deletedPage.getRecords(), deletedPage.getTotal());
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void restore(Long id) {
-        GenTableDO deleted = genTableMapper.selectById(id);
-        if (deleted == null || !isDeleted(deleted)) {
-            throw new BusinessException(404, "回收站表配置不存在");
-        }
-        if (existsImportedTable(deleted.getTableName())) {
-            throw new BusinessException("表 " + deleted.getTableName() + " 已存在有效配置，无法恢复");
-        }
-        int rows = genTableMapper.restoreById(id);
-        if (rows == 0) {
-            throw new BusinessException(404, "回收站表配置不存在");
-        }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void deletePermanent(Long id) {
-        int rows = genTableMapper.deletePhysicalById(id);
-        if (rows == 0) {
-            throw new BusinessException(404, "回收站表配置不存在");
-        }
-        genTableColumnMapper.deleteByTableId(id);
     }
 
     @Override

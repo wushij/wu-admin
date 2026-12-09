@@ -96,6 +96,8 @@ public class RoleServiceImpl implements RoleService {
 
     @Override
     public void delete(Long id) {
+        RoleDO role = roleMapper.selectById(id);
+        OperLogContext.setAction("删除角色「" + OperLogContext.displayName(role == null ? null : role.getName(), id) + "」");
         roleMapper.deleteById(id);
     }
 
@@ -110,6 +112,7 @@ public class RoleServiceImpl implements RoleService {
 
     @Override
     public void restore(Long id) {
+        OperLogContext.setAction("恢复角色");
         int rows = roleMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站角色不存在");
@@ -118,6 +121,7 @@ public class RoleServiceImpl implements RoleService {
 
     @Override
     public void deletePermanent(Long id) {
+        OperLogContext.setAction("彻底删除角色");
         int rows = roleMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站角色不存在");
@@ -131,6 +135,10 @@ public class RoleServiceImpl implements RoleService {
 
     @Override
     public void assignMenu(Long roleId, Set<Long> menuIds) {
+        RoleDO role = roleMapper.selectById(roleId);
+        int menuCount = menuIds == null ? 0 : menuIds.size();
+        OperLogContext.setAction("分配角色菜单「" + OperLogContext.displayName(role == null ? null : role.getName(), roleId)
+                + "」共 " + menuCount + " 项");
         permissionService.assignRoleMenu(roleId, menuIds);
     }
 

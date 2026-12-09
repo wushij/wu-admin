@@ -6,5 +6,6 @@
  * 本文件仅保留主包内的登录认证组件与共享层再导出。
  */
 export { default as SliderCaptcha } from './auth/components/captcha/SliderCaptcha.vue'
+export type { SliderVerifyPayload } from './shared/slider-captcha'
 export { default as DictTag } from '@/shared/ui/data/DictTag.vue'
 export * from '@/shared/iam'

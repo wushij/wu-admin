@@ -14,4 +14,10 @@ export const errorRoutes: RouteRecordRaw[] = [
     component: () => import('@/app/pages/404.vue'),
     meta: { title: '页面不存在', requiresAuth: false },
   },
+  {
+    path: '/503',
+    name: 'ServiceUnavailable',
+    component: () => import('@/app/pages/503.vue'),
+    meta: { title: '服务暂不可用', requiresAuth: false },
+  },
 ]

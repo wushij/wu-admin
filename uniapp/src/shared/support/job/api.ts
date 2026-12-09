@@ -93,22 +93,4 @@ export function deleteJobPermanent(id: number) {
 
 }
 
-export function getRecycleJobLogPage(params: Record<string, unknown>) {
-
-  return get<PageResult<SysJobLog>>('/monitor/job/log/recycle/page', params)
-
-}
-
-export function restoreJobLog(id: number) {
-
-  return put<boolean>('/monitor/job/log/restore', null, { params: { id } })
-
-}
-
-export function deleteJobLogPermanent(id: number) {
-
-  return del<boolean>('/monitor/job/log/delete-permanent', { params: { id } })
-
-}
-
 

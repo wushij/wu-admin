@@ -2,13 +2,10 @@ package com.admin.server.platform.support.infrastructure.persistence.mapper;
 
 import com.admin.server.platform.support.infrastructure.persistence.po.SysJobLogDO;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,28 +23,23 @@ public interface SysJobLogMapper extends BaseMapper<SysJobLogDO> {
             "ORDER BY exec_date")
     List<Map<String, Object>> selectDailyStats();
 
-    @Select({
+    @Delete("DELETE FROM sys_job_log")
+    int deletePhysicalAll();
+
+    @Delete({
             "<script>",
-            "SELECT * FROM sys_job_log",
-            "WHERE deleted = 1",
+            "DELETE FROM sys_job_log",
+            "<where>",
             "<if test='jobName != null and jobName != \"\"'>",
             "  AND job_name LIKE CONCAT('%', #{jobName}, '%')",
             "</if>",
             "<if test='jobGroup != null and jobGroup != \"\"'>",
             "  AND job_group = #{jobGroup}",
             "</if>",
-            "ORDER BY update_time DESC",
+            "</where>",
             "</script>"
     })
-    IPage<SysJobLogDO> selectDeletedPage(Page<SysJobLogDO> page,
-                                         @Param("jobName") String jobName,
-                                         @Param("jobGroup") String jobGroup);
-
-    @Update("UPDATE sys_job_log SET deleted = 0, update_time = NOW() WHERE id = #{id} AND deleted = 1")
-    int restoreById(@Param("id") Long id);
-
-    @Delete("DELETE FROM sys_job_log WHERE id = #{id} AND deleted = 1")
-    int deletePhysicalById(@Param("id") Long id);
+    int deletePhysicalScope(@Param("jobName") String jobName, @Param("jobGroup") String jobGroup);
 
     @Delete("DELETE FROM sys_job_log WHERE start_time < #{cutoff}")
     int deletePhysicalOlderThan(@Param("cutoff") LocalDateTime cutoff);

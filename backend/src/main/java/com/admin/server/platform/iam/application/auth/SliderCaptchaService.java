@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import cn.dev33.satoken.stp.StpUtil;
 import com.admin.server.common.exception.BusinessException;
+import com.admin.server.framework.security.core.util.SecureRandomUtil;
 import com.admin.server.platform.iam.interfaces.vo.SliderTrackEventVO;
 import com.admin.server.platform.iam.application.auth.support.SliderImageRenderer;
 import com.admin.server.platform.config.api.AuthConfigPort;
@@ -25,7 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
 
 import com.admin.server.framework.security.core.SliderChallengeVerifier;
 
@@ -63,7 +63,7 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
     private static final int TRACK_END_TOLERANCE = 15;
 
     private static final Set<String> ALLOWED_SCENES = Set.of(
-            "login", "register", "sms", "email", "profile", "forgot");
+            "login", "register", "sms", "email", "profile", "forgot", "risk");
 
     private static final Duration CHALLENGE_TTL = Duration.ofMinutes(5);
     private static final Duration TICKET_TTL = Duration.ofMinutes(2);
@@ -87,11 +87,12 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
             throw new BusinessException(429, rlMsg);
         }
 
-        int targetX = TARGET_MIN + ThreadLocalRandom.current().nextInt(TARGET_RANGE);
+        // 缺口位置就是滑块的人机校验答案：位置可预测等于校验可绕过，必须用密码学安全随机数
+        int targetX = TARGET_MIN + SecureRandomUtil.randomInt(0, TARGET_RANGE);
         targetX = Math.min(targetX, MAX_TARGET_X);
-        int pieceTop = 28 + ThreadLocalRandom.current().nextInt(
-                Math.max(1, IMAGE_HEIGHT - PIECE_SIZE - 56));
-        int bgIndex = ThreadLocalRandom.current().nextInt(SliderImageRenderer.BG_COUNT);
+        int pieceTop = 28 + SecureRandomUtil.randomInt(
+                0, Math.max(1, IMAGE_HEIGHT - PIECE_SIZE - 56));
+        int bgIndex = SecureRandomUtil.randomInt(0, SliderImageRenderer.BG_COUNT);
 
         SliderImageRenderer.RenderedImage rendered =
                 sliderImageRenderer.render(bgIndex, targetX, pieceTop);
@@ -158,7 +159,7 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
             throw new BusinessException(400, "验证已失效，请刷新后重试");
         }
 
-        String behaviorError = validateBehavior(offsetX, durationMs, events);
+        String behaviorError = validateBehavior(offsetX, durationMs, events, state);
         if (behaviorError != null) {
             recordFailure(challengeKey, state, clientIp, behaviorError);
         }
@@ -166,7 +167,17 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
             recordFailure(challengeKey, state, clientIp, "滑块验证失败，请重试");
         }
 
-        challengeBucket.delete();
+        // 原子删除 challenge，并发重复提交同一正确偏移量时有且仅有 1 个请求能够夺得票据签发权（防一码多票）
+        String consumed;
+        try {
+            consumed = challengeBucket.getAndDelete();
+        } catch (Exception e) {
+            boolean deleted = challengeBucket.delete();
+            consumed = deleted ? raw : null;
+        }
+        if (StrUtil.isBlank(consumed)) {
+            throw new BusinessException(400, "验证已过期，请刷新后重试");
+        }
         // 验证成功后清理失败计数，避免同一 challengeKey 的计数残留
         redissonClient.getAtomicLong(challengeKey + ":fail").delete();
 
@@ -245,6 +256,21 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
         return null;
     }
 
+    /**
+     * 校验业务场景当前是否允许签发匿名会话初始化滑块票据，防止关闭验证码后被永久放行场景借用绕过。
+     */
+    public boolean isSceneEnabledForInit(String scene) {
+        if (StrUtil.isBlank(scene)) {
+            return false;
+        }
+        try {
+            validateSceneEnabled(scene.trim().toLowerCase(Locale.ROOT));
+            return true;
+        } catch (BusinessException e) {
+            return false;
+        }
+    }
+
     private void validateSceneEnabled(String scene) {
         if (StrUtil.isBlank(scene)
                 || !ALLOWED_SCENES.contains(scene.trim().toLowerCase(Locale.ROOT))) {
@@ -266,6 +292,11 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
         }
         if ("forgot".equalsIgnoreCase(scene)) {
             // 忘记密码本身就是未登录场景，保留强制滑块；票据绑定 scene 后不能用于登录/注册
+            return;
+        }
+        if ("risk".equalsIgnoreCase(scene)) {
+            // 风控挑战专用场景：即使未开启登录滑块验证码，触发风控挑战时也必须能够拉取滑块；
+            // 签发的一次性票据严格绑定 scene=risk 与客户端 IP，无法跨场景复用到登录/注册/短信接口。
             return;
         }
         if (authConfigPort.isCaptchaEnabled()
@@ -323,12 +354,20 @@ public class SliderCaptchaService implements SliderChallengeVerifier {
      * 行为轨迹校验：拒绝没有拖动过程、耗时异常或轨迹方向明显不合理的请求。
      * <p>轨迹校验不能替代图像识别，但可以显著抬高脚本伪造请求的成本。</p>
      */
-    private String validateBehavior(Integer offsetX, Integer durationMs, List<SliderTrackEventVO> events) {
+    private String validateBehavior(Integer offsetX, Integer durationMs,
+                                    List<SliderTrackEventVO> events, ChallengeState state) {
         if (events == null || events.size() < MIN_TRACK_EVENTS || events.size() > MAX_TRACK_EVENTS) {
             return "行为轨迹异常，请重新验证";
         }
         if (durationMs == null || durationMs < MIN_DURATION_MS || durationMs > MAX_DURATION_MS) {
             return "操作时间异常，请重新验证";
+        }
+        // 结合服务端签发 challenge 的真实时间校验：防止脚本取图后 10ms 内直接伪造长耗时轨迹提交
+        if (state != null && state.getCreatedAt() != null && state.getCreatedAt() > 0) {
+            long serverElapsed = System.currentTimeMillis() - state.getCreatedAt();
+            if (serverElapsed < MIN_DURATION_MS) {
+                return "操作时间异常，请重新验证";
+            }
         }
 
         int lastT = -1;

@@ -69,6 +69,24 @@ class WebSocketCryptoSupportTest {
     }
 
     @Test
+    @DisplayName("加密失败：返回 null 由调用方丢弃，绝不降级明文")
+    void encryptFailure_returnsNullInsteadOfPlainText() {
+        // 有会话密钥但密钥本身不合法（长度不对），加密必然失败
+        Map<String, Object> attributes = attrsWithKey("not-a-valid-key");
+
+        assertNull(support.encrypt(attributes, PLAIN),
+                "有密钥却加密失败说明链路异常，必须丢弃消息而不是明文发送");
+    }
+
+    @Test
+    @DisplayName("已绑定会话密钥的连接拒绝明文入站帧（防降级）")
+    void encryptedConnectionRejectsPlaintextInboundFrames() {
+        Map<String, Object> attrs = attrsWithKey(VALID_KEY);
+        assertNull(support.decrypt(attrs, PLAIN), "加密连接收到明文 JSON 必须丢弃");
+        assertNull(support.decrypt(attrs, "raw-ping"), "加密连接收到非 JSON 明文必须丢弃");
+    }
+
+    @Test
     @DisplayName("开关关闭：始终明文")
     void disabled_keepsPlainText() {
         WebSocketCryptoSupport disabled =

@@ -23,6 +23,7 @@ import { displayOrgTree } from '@/shared/utils/tree/org-tree'
 import { buildUnlockLoginConfirm } from '@/shared/security/login-lock'
 import { getPostList, type PostVO } from '@/platform/iam/org/api/post'
 import { encryptPasswordForTransport } from '@/shared/security/password-crypto'
+import { toastLocalError } from '@/shared/http/axiosError'
 import { openAlertDialog } from '@/shared/ui/feedback/useAlertDialog'
 import { showSnackbar } from '@/shared/ui/feedback/useSnackbar'
 
@@ -240,7 +241,8 @@ export function useUserPage() {
       ElMessage.success('重置密码成功')
       resetPwdVisible.value = false
     } catch (error) {
-      console.error(error)
+      // 网络错误已由拦截器统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(error)
     }
   }
 
@@ -330,18 +332,24 @@ export function useUserPage() {
     } catch {
       return
     }
-    if (form.id) {
-      await updateUser(form)
-      ElMessage.success('修改成功')
-    } else {
-      await createUser({
-        ...form,
-        password: form.password ? encryptPasswordForTransport(form.password) : form.password,
-      })
-      ElMessage.success('新增成功')
+    try {
+      if (form.id) {
+        await updateUser(form)
+        ElMessage.success('修改成功')
+      } else {
+        await createUser({
+          ...form,
+          // 口令加密可能失败：必须在这里中止，不能把明文或空口令提交上去
+          password: form.password ? encryptPasswordForTransport(form.password) : form.password,
+        })
+        ElMessage.success('新增成功')
+      }
+      dialogVisible.value = false
+      getList()
+    } catch (error) {
+      // 网络错误已由拦截器统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(error)
     }
-    dialogVisible.value = false
-    getList()
   }
 
   const loadDeptTree = async () => {

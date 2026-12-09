@@ -1,4 +1,4 @@
-import { get, post, put, del } from '@/shared/http/request'
+import { get, getBlob, post, put, del } from '@/shared/http/request'
 import type { PageQuery, PageResult, RecyclePageQuery } from '@/shared/http/types'
 
 export interface TicketVO {
@@ -129,4 +129,8 @@ export function uploadTicketAttachment(ticketId: number, file: File) {
   return post('/system/ticket/attachment/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
+}
+
+export function downloadTicketAttachment(id: number) {
+  return getBlob(`/system/ticket/attachment/download/${id}`)
 }

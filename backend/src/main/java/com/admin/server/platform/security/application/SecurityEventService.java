@@ -1,5 +1,6 @@
 package com.admin.server.platform.security.application;
 
+import com.admin.server.platform.security.api.SecurityEventVO;
 import com.admin.server.platform.security.infrastructure.persistence.po.SecurityEventDO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
@@ -12,9 +13,12 @@ import java.util.Map;
 public interface SecurityEventService {
 
     /**
-     * 分页查询安全事件
+     * 分页查询安全事件。
+     *
+     * <p>返回 VO 而非 PO：账号主体需要回填用户名/昵称供运营识别，
+     * 该展示信息不属于事件表字段。</p>
      */
-    Page<SecurityEventDO> getPage(Integer pageNo, Integer pageSize, String ipaddr, String eventType, String action);
+    Page<SecurityEventVO> getPage(Integer pageNo, Integer pageSize, String ipaddr, String eventType, String action);
 
     /**
      * 异步记录安全事件

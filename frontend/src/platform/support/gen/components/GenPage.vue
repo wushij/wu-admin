@@ -33,7 +33,6 @@
         <div class="card-header">
           <span>生成配置列表</span>
           <div class="header-actions">
-            <RecycleCenterLink tab="gen" />
             <el-button type="primary" v-permission="'tool:gen:import'" :icon="Upload" @click="openImport">导入表</el-button>
             <el-button
               type="success"
@@ -398,7 +397,6 @@ import {
   Search, Refresh, Upload, Delete, MagicStick,
   FolderOpened, Download,
 } from '@element-plus/icons-vue'
-import RecycleCenterLink from '@/shared/ui/chrome/RecycleCenterLink.vue'
 import ModulePageIcon from '@/shared/ui/icons/ModulePageIcon.vue'
 import { MODULE_PAGE_ICON } from '@/shared/ui/icons/module-page-icons'
 import { useGenPage } from '../composables/useGenPage'

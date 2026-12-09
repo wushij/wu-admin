@@ -103,3 +103,25 @@ export function sendEmailCode(email: string, slider?: { uuid: string; code: stri
 export function sessionSignInit(clientId: string) {
   return post<SessionSignResult>(`/auth/session-sign-init?clientId=${encodeURIComponent(clientId)}`)
 }
+
+export interface ForgotPasswordCheckResult {
+  maskedMobile: string
+  minPasswordLength?: number
+}
+
+export function checkForgotPassword(username: string) {
+  return post<ForgotPasswordCheckResult>('/auth/forgot-password/check', { username })
+}
+
+export function sendForgotPasswordSmsCode(username: string, slider: { uuid: string; code: string }) {
+  return post<boolean>('/auth/forgot-password/sms-code', { username, ...slider })
+}
+
+export function resetForgotPassword(data: {
+  username: string
+  smsCode: string
+  newPassword: string
+  confirmPassword: string
+}) {
+  return post<boolean>('/auth/forgot-password/reset', data)
+}

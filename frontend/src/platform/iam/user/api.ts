@@ -93,7 +93,7 @@ export function updateUserStatus(id: number, status: number) {
 }
 
 export function resetUserPassword(id: number, password: string) {
-  return put('/system/user/reset-password', null, { params: { id, password } })
+  return put('/system/user/reset-password', { id, password })
 }
 
 export function unlockUserLogin(id: number) {

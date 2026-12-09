@@ -12,10 +12,12 @@ import {
   createFileGroup,
   updateFileGroup,
   deleteFileGroup,
+  getFileText,
   type FileRecord,
   type FileGroupVO,
 } from '@/shared/support/file/api'
 import type { FilePageQuery } from '@/shared/support/file/types'
+import { isImage, isText } from '@/shared/support/file-type'
 import { previewFile, downloadFile, isUserCancelError } from '@/platform/support/file/utils/file-preview'
 import {
   showConfirm,
@@ -44,6 +46,15 @@ export function useFilePage() {
 
   const sheetVisible = ref(false)
   const activeFile = ref<FileRecord | null>(null)
+
+  /** 文本文件自定义预览面板：替代系统原生 uni.showModal，支持 Markdown 渲染与图片灯箱 */
+  const TEXT_PREVIEW_LIMIT = 20000
+  const textPreviewVisible = ref(false)
+  const textPreviewFileName = ref('')
+  const textPreviewContent = ref('')
+  const textPreviewLoading = ref(false)
+  const textPreviewTruncated = ref(false)
+  const textPreviewFileSize = ref<number | undefined>(undefined)
 
   const { list, loading, finished, empty, refresh, loadMore } = usePageList<FileRecord>(
     async (pageNo, pageSize) => {
@@ -149,7 +160,47 @@ export function useFilePage() {
       toggleSelect(file)
       return
     }
-    previewFile(file)
+    // 文本文件走项目统一底部预览面板，避免系统 showModal 的突兀样式
+    if (isText(file) && file.id) {
+      openTextPreview(file)
+      return
+    }
+    previewFile(file, { imageList: list.value })
+  }
+
+  /** 点击缩略图：图片直接打开灯箱预览（多选模式下亦支持快速看图） */
+  function onThumbTap(file: FileRecord) {
+    if (Date.now() - longPressAt < 600) return
+    if (isImage(file)) {
+      previewFile(file, { imageList: list.value })
+      return
+    }
+    onFileTap(file)
+  }
+
+  /** 打开文本预览面板：先展示面板与加载态，再异步拉取正文 */
+  async function openTextPreview(file: FileRecord) {
+    if (!file.id) {
+      previewFile(file, { imageList: list.value })
+      return
+    }
+    textPreviewFileName.value = file.originalName || file.name || '文本预览'
+    textPreviewFileSize.value = file.fileSize ?? file.size
+    textPreviewContent.value = ''
+    textPreviewTruncated.value = false
+    textPreviewVisible.value = true
+    textPreviewLoading.value = true
+    try {
+      const res = await getFileText(file.id)
+      const raw = res.data || ''
+      textPreviewTruncated.value = raw.length > TEXT_PREVIEW_LIMIT
+      textPreviewContent.value = raw.slice(0, TEXT_PREVIEW_LIMIT)
+    } catch {
+      textPreviewVisible.value = false
+      uni.showToast({ title: '预览失败', icon: 'none' })
+    } finally {
+      textPreviewLoading.value = false
+    }
   }
 
   function onFileLongPress(file: FileRecord) {
@@ -409,6 +460,12 @@ export function useFilePage() {
     selectedIds,
     sheetVisible,
     activeFile,
+    textPreviewVisible,
+    textPreviewFileName,
+    textPreviewContent,
+    textPreviewLoading,
+    textPreviewTruncated,
+    textPreviewFileSize,
     list,
     loading,
     finished,
@@ -422,6 +479,7 @@ export function useFilePage() {
     toggleSelectMode,
     exitSelectMode,
     onFileTap,
+    onThumbTap,
     onFileLongPress,
     openSheet,
     onDownload,

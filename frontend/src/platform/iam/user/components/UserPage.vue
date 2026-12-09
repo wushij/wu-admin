@@ -128,7 +128,7 @@ watchEffect(() => {
 }
 
 .user-layout__side {
-  width: 280px;
+  width: 236px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;

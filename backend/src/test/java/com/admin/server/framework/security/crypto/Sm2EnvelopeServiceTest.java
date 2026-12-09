@@ -21,7 +21,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import java.util.concurrent.TimeUnit;
 
 /**
  * SM2 模式 B 数字信封测试。
@@ -35,6 +37,7 @@ class Sm2EnvelopeServiceTest {
 
     private Sm2EnvelopeService envelopeService;
     private SecurityCryptoProperties properties;
+    private ValueOperations<String, String> valueOps;
     private String publicKeyHex;
     private String privateKeyHex;
 
@@ -58,7 +61,8 @@ class Sm2EnvelopeServiceTest {
         // Redis 用 mock：setIfAbsent 首次返回 true，模拟 nonce 未被使用
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")
-        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        this.valueOps = ops;
         when(redisTemplate.opsForValue()).thenReturn(valueOps);
         when(valueOps.setIfAbsent(anyString(), anyString(), anyLong(), any())).thenReturn(true);
 
@@ -224,5 +228,26 @@ class Sm2EnvelopeServiceTest {
         String expected = new String(Arrays.copyOf(mac, 16), StandardCharsets.ISO_8859_1);
 
         assertEquals(expected, derived, "派生子密钥必须与 HMAC-SM3 前 16 字节严格一致");
+    }
+
+    @Test
+    @DisplayName("信封防重放 Nonce TTL 必须大于 2 倍时间窗口，彻底封堵未来时间戳二次重放")
+    void envelopeNonceTtlCoversDoubleWindowPlusMargin() throws Exception {
+        byte[] seed = new byte[32];
+        Arrays.fill(seed, (byte) 0x33);
+        String seedBase64 = Base64.getEncoder().encodeToString(seed);
+        long ts = System.currentTimeMillis();
+        String nonce = "fedcba9876543210fedcba9876543210";
+
+        envelopeService.openEnvelope(
+                buildEnvelope(seedBase64, ts, nonce), "1", String.valueOf(ts), nonce,
+                "POST", "/auth/login");
+
+        // 5 分钟（300_000ms）窗口对应 2×300s + 60s = 660 秒 TTL
+        verify(valueOps).setIfAbsent(
+                "security:sm2-envelope:nonce:" + nonce,
+                "1",
+                660L,
+                TimeUnit.SECONDS);
     }
 }

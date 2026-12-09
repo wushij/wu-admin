@@ -2,13 +2,14 @@ package com.admin.server.platform.iam.interfaces.controller;
 import lombok.RequiredArgsConstructor;
 
 import cn.dev33.satoken.stp.StpUtil;
-import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.admin.server.common.core.CommonResult;
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.log.annotation.Log;
 import com.admin.server.common.exception.BusinessException;
 import com.admin.server.framework.security.core.Sm2EnvelopeService;
+import com.admin.server.framework.security.core.service.SessionKeyManager;
+import com.admin.server.framework.websocket.WsTicketService;
 import com.admin.server.platform.iam.interfaces.vo.EmailCodeReqVO;
 import com.admin.server.platform.iam.interfaces.vo.ForgotPasswordCheckReqVO;
 import com.admin.server.platform.iam.interfaces.vo.ForgotPasswordResetReqVO;
@@ -26,12 +27,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 @Tag(name = "认证管理")
 @RestController
@@ -50,9 +49,10 @@ public class AuthController {
     private final AuthService authService;
     private final AuthForgotPasswordService authForgotPasswordService;
     private final AuthConfigPort authConfigPort;
-    private final StringRedisTemplate stringRedisTemplate;
+    private final SessionKeyManager sessionKeyManager;
     private final com.admin.server.framework.security.core.service.VerificationCodeGuard verificationCodeGuard;
     private final com.admin.server.framework.security.core.Sm2EnvelopeService sm2EnvelopeService;
+    private final WsTicketService wsTicketService;
 
     @Operation(summary = "获取验证码")
     @GetMapping("/captcha")
@@ -133,12 +133,10 @@ public class AuthController {
             @RequestParam(value = "clientId") String clientId,
             @RequestParam(value = "uuid", required = false) String uuid,
             @RequestParam(value = "code", required = false) String code,
+            @RequestParam(value = "scene", defaultValue = "login") String scene,
             HttpServletRequest request) {
         // 校验 clientId 格式，防止 Redis key 注入
-        if (StrUtil.isBlank(clientId)
-                || clientId.length() < CLIENT_ID_MIN_LEN
-                || clientId.length() > CLIENT_ID_MAX_LEN
-                || !clientId.matches("[A-Za-z0-9\\-_]+")) {
+        if (!isValidClientId(clientId)) {
             throw new BusinessException(400, "clientId 格式非法");
         }
         // 签名与 SM4 加密均未开启时，无需下发任何密钥
@@ -148,8 +146,23 @@ public class AuthController {
             return CommonResult.success(Map.of("enabled", false));
         }
 
-        // 人机与身份防刷检查：未登录且未提供有效人机校验时，严禁下发密钥
+        long signTtlMinutes = authConfigPort.getSessionSignTtlMinutes();
+        int signTtlHours = authConfigPort.getSessionSignExpireHours();
+
+        // 归属校验必须放在人机校验之前：人机凭证是一次性的，
+        // 若先消耗凭证再因归属不符拒绝，用户就得白白再过一次滑块。
         boolean isLoggedIn = StpUtil.isLogin();
+        if (isLoggedIn) {
+            if (!sessionKeyManager.claimForLoggedInUser(clientId, StpUtil.getLoginIdAsLong(), signTtlMinutes)) {
+                throw new BusinessException(403, "会话标识与当前登录账号不匹配，请刷新页面后重试");
+            }
+        } else if (sessionKeyManager.hasOwner(clientId)) {
+            // 未登录协商只允许「从无到有」：已登记归属的 clientId 再被匿名初始化，
+            // 等于让匿名请求读到或改写某个登录账号的会话密钥
+            throw new BusinessException(403, "该会话标识已绑定登录账号，请刷新页面后重试");
+        }
+
+        // 人机与身份防刷检查：未登录且未提供有效人机校验时，严禁下发密钥
         if (!isLoggedIn) {
             String token = com.admin.server.framework.security.core.AuthTokenResolver.resolve(request);
             if (StrUtil.isNotBlank(token)) {
@@ -159,15 +172,15 @@ public class AuthController {
             if (StrUtil.isBlank(uuid) || StrUtil.isBlank(code)) {
                 throw new BusinessException(400, "获取签名密钥须提供人机校验凭证或具备登录态");
             }
+            if (!sliderCaptchaService.isSceneEnabledForInit(scene)) {
+                throw new BusinessException(400, "当前验证场景不可用于初始化会话");
+            }
             String sliderErr = sliderCaptchaService.verifyAndConsume(
-                    uuid, code, null, ClientIpUtils.resolve(request));
+                    uuid, code, scene.trim().toLowerCase(java.util.Locale.ROOT), ClientIpUtils.resolve(request));
             if (sliderErr != null) {
                 throw new BusinessException(400, sliderErr);
             }
         }
-
-        long signTtlMinutes = authConfigPort.getSessionSignTtlMinutes();
-        int signTtlHours = authConfigPort.getSessionSignExpireHours();
 
         Map<String, Object> result = new java.util.HashMap<>();
         result.put("enabled", true);
@@ -176,18 +189,14 @@ public class AuthController {
 
         // 签名密钥：32 字节（64 位 Hex）密码学安全随机临时密钥
         if (signActive) {
-            String signKey = RandomUtil.randomString("0123456789abcdef", 64);
-            stringRedisTemplate.opsForValue().set(
-                    SESSION_SIGN_KEY_PREFIX + clientId, signKey, signTtlMinutes, TimeUnit.MINUTES);
-            result.put("sm3SignKey", signKey);
+            result.put("sm3SignKey", sessionKeyManager.obtainOrCreate(
+                    SESSION_SIGN_KEY_PREFIX + clientId, 64, signTtlMinutes));
         }
 
         // SM4 加密密钥：16 字节（32 位 Hex），SM4 要求 128 位密钥
         if (sm4Active) {
-            String sm4Key = RandomUtil.randomString("0123456789abcdef", 32);
-            stringRedisTemplate.opsForValue().set(
-                    SESSION_SM4_KEY_PREFIX + clientId, sm4Key, signTtlMinutes, TimeUnit.MINUTES);
-            result.put("sm4Key", sm4Key);
+            result.put("sm4Key", sessionKeyManager.obtainOrCreate(
+                    SESSION_SM4_KEY_PREFIX + clientId, 32, signTtlMinutes));
         }
 
         return CommonResult.success(result);
@@ -234,6 +243,17 @@ public class AuthController {
         return "app".equalsIgnoreCase(platform) || "mini".equalsIgnoreCase(platform);
     }
 
+    @Operation(summary = "签发 WebSocket 一次性握手票据")
+    @PostMapping("/ws-ticket")
+    public CommonResult<Map<String, Object>> wsTicket() {
+        StpUtil.checkLogin();
+        Long userId = StpUtil.getLoginIdAsLong();
+        String ticket = wsTicketService.issueTicket(userId);
+        return CommonResult.success(Map.of(
+                "ticket", ticket,
+                "ttlSeconds", WsTicketService.TICKET_TTL_SECONDS));
+    }
+
     @Operation(summary = "获取用户信息")
     @GetMapping("/info")
     public CommonResult<Map<String, Object>> info() {
@@ -244,11 +264,30 @@ public class AuthController {
 
     @Operation(summary = "登出")
     @PostMapping("/logout")
-    public CommonResult<Boolean> logout() {
+    public CommonResult<Boolean> logout(HttpServletRequest request) {
         if (StpUtil.isLogin()) {
-            authService.logout(StpUtil.getLoginIdAsLong());
+            Long userId = StpUtil.getLoginIdAsLong();
+            String clientId = request.getHeader("X-Client-Id");
+            if (isValidClientId(clientId)) {
+                // 登出即作废该 clientId 的会话密钥与归属，避免密钥在 Redis 中残留到自然过期
+                sessionKeyManager.releaseOnLogout(clientId.trim(), userId);
+            }
+            authService.logout(userId);
         }
         return CommonResult.success(true);
+    }
+
+    /**
+     * clientId 只允许字母、数字、下划线和短横线，长度 8~128。
+     *
+     * <p>既用于防止拼进 Redis key 时产生注入或异常 key，也保证协商接口与登出清理
+     * 使用同一套校验口径。</p>
+     */
+    private boolean isValidClientId(String clientId) {
+        return StrUtil.isNotBlank(clientId)
+                && clientId.length() >= CLIENT_ID_MIN_LEN
+                && clientId.length() <= CLIENT_ID_MAX_LEN
+                && clientId.matches("[A-Za-z0-9\\-_]+");
     }
 
     @Operation(summary = "发送登录短信验证码")
@@ -298,6 +337,10 @@ public class AuthController {
         if (rateErr != null) {
             throw new BusinessException(429, rateErr);
         }
+        String enumErr = authForgotPasswordService.checkAntiEnumProbe(clientIp, reqVO.getUsername());
+        if (enumErr != null) {
+            throw new BusinessException(429, enumErr);
+        }
         UserDO user = authForgotPasswordService.resolveUser(reqVO.getUsername());
         String err = authForgotPasswordService.validateUserForForgot(user);
         if (err != null) {
@@ -313,13 +356,18 @@ public class AuthController {
     public CommonResult<Boolean> forgotPasswordSmsCode(
             @Validated @RequestBody ForgotPasswordSmsCodeReqVO reqVO,
             HttpServletRequest request) {
+        String clientIp = ClientIpUtils.resolve(request);
+        String rateErr = authForgotPasswordService.rateLimitCheck(clientIp);
+        if (rateErr != null) {
+            throw new BusinessException(429, rateErr);
+        }
         UserDO user = authForgotPasswordService.resolveUser(reqVO.getUsername());
         String validateErr = authForgotPasswordService.validateUserForForgot(user);
         if (validateErr != null) {
             throw new BusinessException(400, validateErr);
         }
         String err = authForgotPasswordService.sendResetCode(
-                user, ClientIpUtils.resolve(request), reqVO.getUuid(), reqVO.getCode());
+                user, clientIp, reqVO.getUuid(), reqVO.getCode());
         if (err != null) {
             throw new BusinessException(400, err);
         }

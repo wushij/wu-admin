@@ -313,9 +313,14 @@ public class Sm2EnvelopeService {
      *
      * <p>Redis 不可用时不静默放行：抛异常让请求失败。
      * 防重放是安全底线，宁可短暂不可用，也不能在故障期间允许重放。</p>
+     *
+     * <p><b>TTL 必须严格大于 2 倍时间窗口：</b>时间校验允许 {@code now ± windowMs}
+     * （总跨度 {@code 2 × windowMs}），若 Nonce 仅保存 {@code 1 × windowMs}，
+     * 攻击者可构造未来时间戳信封并在 Nonce 过期后二次重放。这里统一采用
+     * {@code 2 × windowMs + 60 秒} 作为 Nonce 留存时长。</p>
      */
     private boolean consumeEnvelopeNonce(String nonce, long windowMs) {
-        long ttlSeconds = Math.max(1L, (windowMs + 999L) / 1000L);
+        long ttlSeconds = Math.max(1L, (windowMs * 2L + 999L) / 1000L + 60L);
         Boolean success = stringRedisTemplate.opsForValue()
                 .setIfAbsent(ENVELOPE_NONCE_PREFIX + nonce, "1", ttlSeconds, TimeUnit.SECONDS);
         return Boolean.TRUE.equals(success);

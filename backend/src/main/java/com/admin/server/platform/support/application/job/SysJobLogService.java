@@ -12,15 +12,11 @@ public interface SysJobLogService {
 
     Map<String, Object> statistics();
 
+    /** 物理清空全部调度日志 */
     void cleanAll();
 
+    /** 物理清空指定任务范围的调度日志 */
     void cleanScope(String jobName, String jobGroup);
-
-    PageResult<SysJobLogDO> recyclePage(com.admin.server.common.core.PageParam pageParam, String jobName, String jobGroup);
-
-    void restore(Long id);
-
-    void deletePermanent(Long id);
 
     /** 物理清理早于指定天数的调度日志（定时任务保留策略） */
     int cleanOlderThan(int days);

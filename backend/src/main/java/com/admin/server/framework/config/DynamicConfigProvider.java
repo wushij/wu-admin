@@ -47,4 +47,24 @@ public interface DynamicConfigProvider {
     int getRiskExportThreshold();
     int getRiskPageScanThreshold();
     boolean isRiskChallengeEnabled();
+
+    /** 404 路径扫描探测阈值：60 秒内不同 404 路径数达到该值判定为目录/漏洞扫描，默认 15 */
+    default int getRiskPathScanThreshold() {
+        return 15;
+    }
+
+    /** 风控 IP/CIDR 白名单（逗号或换行分隔），命中后免自动拦截与封禁 */
+    default String getRiskIpWhitelist() {
+        return "";
+    }
+
+    /** 自定义拦截 UA 关键字（逗号或换行分隔），叠加在内置爬虫特征库之上 */
+    default String getRiskCustomUaKeywords() {
+        return "";
+    }
+
+    /** 是否启用蜜罐诱捕（开启时仅将诱饵路径直放给蜜罐控制器记录） */
+    default boolean isHoneypotEnabled() {
+        return false;
+    }
 }

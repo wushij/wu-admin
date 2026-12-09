@@ -9,6 +9,7 @@ import com.admin.server.common.util.BeanMappingUtils;
 import com.admin.server.platform.config.interfaces.vo.SysConfigGroupVO;
 import com.admin.server.platform.messaging.api.MessagingFacade;
 import com.admin.server.framework.log.annotation.Log;
+import com.admin.server.framework.security.core.util.SecureRandomUtil;
 import com.admin.server.platform.config.infrastructure.persistence.po.SysConfigGroupDO;
 import com.admin.server.platform.config.api.PaymentTestPort;
 import com.admin.server.platform.config.application.SysConfigGroupService;
@@ -35,6 +36,7 @@ import com.admin.server.platform.assistant.api.search.TavilyUsageVO;
 import com.admin.server.platform.assistant.api.search.WebSearchTestResultVO;
 import com.admin.server.framework.security.api.PermissionApi;
 import com.admin.server.platform.config.application.SystemConfigHelper;
+import com.admin.server.platform.config.infrastructure.crypto.SysConfigSensitiveFields;
 
 @Tag(name = "系统配置")
 @Slf4j
@@ -46,29 +48,9 @@ public class SysConfigGroupController {
     private static final String MASK_PLACEHOLDER = "••••••••••••••••••••••••••••";
 
     /**
-     * 各配置分组中真正需要脱敏的密钥字段（支持点号嵌套路径）。
-     * <p>列表/详情统一脱敏；保存时占位符、空值或缺失字段一律沿用旧值，
-     * 从而避免“有修改权限就能回显明文”，也避免前端把占位符写回数据库。</p>
+     * 各配置分组中真正需要脱敏的密钥字段（统一引用单一事实源，与落库/缓存加密清单完全一致）。
      */
-    private static final Map<String, List<String>> SENSITIVE_FIELDS = Map.of(
-            SystemConfigHelper.GROUP_FILE, List.of(
-                    "minioSecretKey", "minioAccessKey", "cosSecretKey", "cosSecretId",
-                    "ossAccessKeySecret", "ossAccessKeyId",
-                    "accessKey", "secretKey", "accessKeyId", "accessKeySecret"),
-            SystemConfigHelper.GROUP_SMS, List.of(
-                    "accessKeySecret"),
-            SystemConfigHelper.GROUP_PAYMENT, List.of(
-                    "wechatPay.apiV3Key", "wechatPay.privateKey",
-                    "alipay.privateKey"),
-            SystemConfigHelper.GROUP_EMAIL, List.of(
-                    "password"),
-            SystemConfigHelper.GROUP_THIRD_PARTY, List.of(
-                    "wechat.appSecret", "alipay.privateKey",
-                    "github.clientSecret", "google.clientSecret",
-                    "tavily.apiKey"),
-            SystemConfigHelper.GROUP_SECURITY, List.of(
-                    "sm4SecretKey", "sm3SignKey", "sm2PrivateKey")
-    );
+    private static final Map<String, List<String>> SENSITIVE_FIELDS = SysConfigSensitiveFields.SENSITIVE_FIELDS;
 
     private final SysConfigGroupService configGroupService;
 
@@ -508,6 +490,7 @@ public class SysConfigGroupController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.OTHER, isSaveRequestData = false)
     @PostMapping("/test-storage")
     @Operation(summary = "测试存储引擎连通性")
     @RequirePermission("system:config:update")
@@ -561,6 +544,7 @@ public class SysConfigGroupController {
         return incoming.trim();
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.OTHER, isSaveRequestData = false)
     @Operation(summary = "创建测试支付订单")
     @PostMapping("/test-payment")
     @RequirePermission("system:config:update")
@@ -581,6 +565,7 @@ public class SysConfigGroupController {
         private String type;
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.OTHER, isSaveRequestData = false)
     @Operation(summary = "测试发送短信")
     @PostMapping("/test-sms")
     @RequirePermission("system:config:update")
@@ -588,7 +573,8 @@ public class SysConfigGroupController {
         if (request.getPhone() == null || !request.getPhone().matches("^1[3-9]\\d{9}$")) {
             throw new BusinessException(400, "请输入正确的手机号");
         }
-        String code = String.valueOf((int) ((Math.random() * 9 + 1) * 100000));
+        // 测试短信里的验证码虽不用于登录，但它会以明文短信下发，用安全随机数保持与正式验证码同一口径
+        String code = String.valueOf(SecureRandomUtil.randomInt(100_000, 1_000_000));
         boolean success = messagingFacade.sendTestSmsCode(request.getPhone(), code, request.getTemplateCode());
         if (success) {
             return CommonResult.success(true);
@@ -629,6 +615,7 @@ public class SysConfigGroupController {
         private String templateCode;
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.OTHER, isSaveRequestData = false)
     @Operation(summary = "测试发送邮件")
     @PostMapping("/test-email")
     @RequirePermission("system:config:update")
@@ -670,6 +657,7 @@ public class SysConfigGroupController {
         return CommonResult.success(messagingFacade.pageEmailLogs(pageNo, pageSize, email, status));
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "删除短信发送记录")
     @DeleteMapping("/sms-logs/{id}")
     @RequirePermission("system:config:update")
@@ -678,6 +666,7 @@ public class SysConfigGroupController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "批量删除短信发送记录")
     @DeleteMapping("/sms-logs/batch")
     @RequirePermission("system:config:update")
@@ -686,6 +675,7 @@ public class SysConfigGroupController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "清空短信发送记录")
     @DeleteMapping("/sms-logs/clean")
     @RequirePermission("system:config:update")
@@ -694,6 +684,7 @@ public class SysConfigGroupController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "删除邮件发送记录")
     @DeleteMapping("/email-logs/{id}")
     @RequirePermission("system:config:update")
@@ -702,6 +693,7 @@ public class SysConfigGroupController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "批量删除邮件发送记录")
     @DeleteMapping("/email-logs/batch")
     @RequirePermission("system:config:update")
@@ -710,6 +702,7 @@ public class SysConfigGroupController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "系统配置", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "清空邮件发送记录")
     @DeleteMapping("/email-logs/clean")
     @RequirePermission("system:config:update")

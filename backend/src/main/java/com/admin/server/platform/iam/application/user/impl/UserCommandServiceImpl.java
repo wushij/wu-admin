@@ -14,9 +14,12 @@ import com.admin.server.platform.iam.application.dept.DeptService;
 import com.admin.server.platform.iam.application.permission.DataScopeService;
 import com.admin.server.platform.iam.application.permission.PermissionService;
 import com.admin.server.platform.iam.application.user.UserCommandService;
+import com.admin.server.platform.iam.infrastructure.persistence.mapper.PostMapper;
 import com.admin.server.platform.iam.infrastructure.persistence.mapper.RoleMapper;
 import com.admin.server.platform.iam.infrastructure.persistence.mapper.UserMapper;
 import com.admin.server.platform.iam.infrastructure.persistence.mapper.UserPostMapper;
+import com.admin.server.platform.iam.infrastructure.persistence.po.DeptDO;
+import com.admin.server.platform.iam.infrastructure.persistence.po.PostDO;
 import com.admin.server.platform.iam.infrastructure.persistence.po.RoleDO;
 import com.admin.server.platform.iam.infrastructure.persistence.po.UserDO;
 import com.admin.server.platform.iam.infrastructure.persistence.po.UserPostDO;
@@ -31,10 +34,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 用户写服务实现：用户创建、修改、删除、恢复及账号状态类操作。
@@ -55,6 +61,7 @@ public class UserCommandServiceImpl implements UserCommandService {
     private final ApplicationEventPublisher eventPublisher;
     private final AuthConfigPort authConfigPort;
     private final BlindIndexService blindIndexService;
+    private final PostMapper postMapper;
 
     public UserCommandServiceImpl(UserMapper userMapper,
                                   RoleMapper roleMapper,
@@ -68,7 +75,8 @@ public class UserCommandServiceImpl implements UserCommandService {
                                   LoginLogFacade loginLogFacade,
                                   ApplicationEventPublisher eventPublisher,
                                   AuthConfigPort authConfigPort,
-                                  BlindIndexService blindIndexService) {
+                                  BlindIndexService blindIndexService,
+                                  PostMapper postMapper) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
         this.permissionService = permissionService;
@@ -82,6 +90,7 @@ public class UserCommandServiceImpl implements UserCommandService {
         this.eventPublisher = eventPublisher;
         this.authConfigPort = authConfigPort;
         this.blindIndexService = blindIndexService;
+        this.postMapper = postMapper;
     }
 
     @Override
@@ -124,8 +133,18 @@ public class UserCommandServiceImpl implements UserCommandService {
         UserDO user = requireVisibleUser(reqVO.getId());
         requireVisibleDept(reqVO.getDeptId());
 
-        // 计算变更明细并记录操作日志
-        List<String> diffItems = OperLogDiffUtils.diff(user, reqVO);
+        // 补齐旧岗位：不查出来旧值恒为 null，会把「未调整岗位」误报成「空 -> []」
+        user.setPostIds(userPostMapper.selectPostIdsByUserId(user.getId()));
+        // deptId 为空表示本次不调整部门（updateById 也会跳过 null），先对齐旧值避免日志误报「部门: xx -> 无」
+        if (reqVO.getDeptId() == null) {
+            reqVO.setDeptId(user.getDeptId());
+        }
+
+        // 部门与岗位按名称展示，避免日志里出现「部门ID: 2 -> 3」「岗位列表: 空 -> []」
+        Map<String, Function<Object, String>> formatters = new HashMap<>();
+        formatters.put("deptId", this::deptLogName);
+        formatters.put("postIds", this::postLogNames);
+        List<String> diffItems = OperLogDiffUtils.diff(user, reqVO, formatters);
         if (!diffItems.isEmpty()) {
             OperLogContext.setDiffItems(diffItems);
             OperLogContext.setAction("修改用户「" + user.getUsername() + "」: " + String.join("；", diffItems));
@@ -152,10 +171,58 @@ public class UserCommandServiceImpl implements UserCommandService {
         eventPublisher.publishEvent(new UserPermissionChangedEvent(user.getId()));
     }
 
+    /** 操作日志中的部门展示：ID 转为部门名称，部门不存在时给出明确提示 */
+    private String deptLogName(Object value) {
+        if (value == null) {
+            return "无";
+        }
+        Long deptId = parseLongValue(value);
+        if (deptId == null) {
+            return String.valueOf(value);
+        }
+        DeptDO dept = deptService.getById(deptId);
+        return dept != null && StringUtils.hasText(dept.getName()) ? dept.getName() : "未知部门";
+    }
+
+    /** 操作日志中的岗位展示：ID 列表转为岗位名称，空列表统一显示「空」 */
+    private String postLogNames(Object value) {
+        if (!(value instanceof Collection<?> raw) || raw.isEmpty()) {
+            return "空";
+        }
+        List<Long> postIds = raw.stream()
+                .map(this::parseLongValue)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        if (postIds.isEmpty()) {
+            return "空";
+        }
+        List<PostDO> posts = postMapper.selectByIds(postIds);
+        if (posts == null || posts.isEmpty()) {
+            return "未知岗位";
+        }
+        String names = posts.stream()
+                .map(PostDO::getPostName)
+                .filter(StringUtils::hasText)
+                .collect(java.util.stream.Collectors.joining("、"));
+        return names.isEmpty() ? "未知岗位" : names;
+    }
+
+    private Long parseLongValue(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long id) {
-        requireVisibleUser(id);
+        UserDO user = requireVisibleUser(id);
+        OperLogContext.setAction("删除用户「" + OperLogContext.displayName(user.getUsername(), id) + "」");
         userPostMapper.deleteByUserId(id);
         releaseBlindIndexOnDelete(id);
         userMapper.deleteById(id);
@@ -240,6 +307,7 @@ public class UserCommandServiceImpl implements UserCommandService {
         if (!dataScopeService.isDeptVisible(deleted.getDeptId())) {
             throw new BusinessException(403, "无权恢复该用户");
         }
+        OperLogContext.setAction("恢复用户「" + OperLogContext.displayName(deleted.getUsername(), id) + "」");
         // 恢复前必须保证盲索引可用，否则该账号恢复后无法用手机号/邮箱登录，
         // 也无法被按号码检索到（查询全部走 mobile_hash / email_hash）。
         // 两种情况会缺失哈希：①删除时因同号码二次删除撞唯一键被降级置空；
@@ -319,6 +387,7 @@ public class UserCommandServiceImpl implements UserCommandService {
         if (!dataScopeService.isDeptVisible(deleted.getDeptId())) {
             throw new BusinessException(403, "无权删除该用户");
         }
+        OperLogContext.setAction("彻底删除用户「" + OperLogContext.displayName(deleted.getUsername(), id) + "」");
         int rows = userMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站用户不存在");

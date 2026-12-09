@@ -1,11 +1,18 @@
 package com.admin.server.framework.security.core.service;
-import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
-import jakarta.annotation.Resource;
+import com.admin.server.common.util.ClientIpUtils;
+import com.admin.server.framework.security.core.RiskPrincipal;
+import com.admin.server.framework.security.core.RiskScoringApi;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RAtomicLong;
 import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Duration;
 
@@ -18,8 +25,8 @@ import java.time.Duration;
  *
  * <p>IP 维度只做请求频率兜底，真正的防爆破依赖主体维度的失败次数。</p>
  */
+@Slf4j
 @Component
-@RequiredArgsConstructor
 public class VerificationCodeGuard {
 
     private static final String FAIL_KEY_PREFIX = "auth:verify:fail:";
@@ -33,6 +40,18 @@ public class VerificationCodeGuard {
     private static final int MAX_ATTEMPTS_PER_IP_MINUTE = 20;
 
     private final RedissonClient redissonClient;
+    private final RiskScoringApi riskScoringApi;
+
+    @Autowired
+    public VerificationCodeGuard(RedissonClient redissonClient, RiskScoringApi riskScoringApi) {
+        this.redissonClient = redissonClient;
+        this.riskScoringApi = riskScoringApi;
+    }
+
+    /** 兼容既有单测构造器 */
+    public VerificationCodeGuard(RedissonClient redissonClient) {
+        this(redissonClient, null);
+    }
 
     /**
      * IP 维度请求频率兜底。
@@ -53,6 +72,10 @@ public class VerificationCodeGuard {
             counter.expire(Duration.ofSeconds(90));
         }
         if (current > MAX_ATTEMPTS_PER_IP_MINUTE) {
+            if (current == MAX_ATTEMPTS_PER_IP_MINUTE + 1) {
+                reportBruteForceRisk(RiskPrincipal.ofIp(clientIp), scope,
+                        "验证码核验频率超限（1 分钟内超过 " + MAX_ATTEMPTS_PER_IP_MINUTE + " 次）");
+            }
             return "验证过于频繁，请稍后再试";
         }
         return null;
@@ -91,9 +114,53 @@ public class VerificationCodeGuard {
             counter.expire(FAIL_TTL);
         }
         if (current >= MAX_FAILURES) {
+            if (current == MAX_FAILURES) {
+                RiskPrincipal principal = resolveBruteForcePrincipal(subject);
+                if (principal != null) {
+                    reportBruteForceRisk(principal, scope,
+                            "验证码连续校验失败达到上限（" + MAX_FAILURES + " 次，场景=" + safe(scope) + "）");
+                }
+            }
             return "验证码错误次数过多，请重新获取验证码";
         }
         return null;
+    }
+
+    /**
+     * 解析验证码爆破风险主体：优先 user:<id>，否则从当前请求上下文提取真实 IP，
+     * 严禁把手机号/邮箱明文拼入风险主体键或安全事件表造成 PII 泄露。
+     */
+    private RiskPrincipal resolveBruteForcePrincipal(String subject) {
+        String currentIp = resolveCurrentRequestIp();
+        if (subject != null && subject.trim().startsWith("user:")) {
+            return RiskPrincipal.normalize(subject, currentIp);
+        }
+        return StrUtil.isNotBlank(currentIp) ? RiskPrincipal.ofIp(currentIp) : null;
+    }
+
+    private String resolveCurrentRequestIp() {
+        try {
+            RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof ServletRequestAttributes servletAttrs) {
+                HttpServletRequest request = servletAttrs.getRequest();
+                return ClientIpUtils.resolve(request);
+            }
+        } catch (Exception ignored) {
+            // 非 Web 线程忽略
+        }
+        return null;
+    }
+
+    private void reportBruteForceRisk(RiskPrincipal subject, String scope, String reason) {
+        if (riskScoringApi == null || subject == null) {
+            return;
+        }
+        try {
+            riskScoringApi.addRisk(subject, 25, "CODE_BRUTE_FORCE", "WARNING",
+                    "/auth/verify/" + safe(scope), "POST", "", reason);
+        } catch (Exception e) {
+            log.debug("记录验证码爆破风险分失败: subject={}, error={}", subject.key(), e.getMessage());
+        }
     }
 
     /**

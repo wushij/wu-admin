@@ -93,7 +93,9 @@
           >
             <text v-if="isSelected(file)" class="file-check__tick">✓</text>
           </view>
-          <FileThumb :file="file" />
+          <view class="file-item__thumb" @click.stop="onThumbTap(file)">
+            <FileThumb :file="file" />
+          </view>
           <view class="file-item__body">
             <text class="file-item__name">{{ file.originalName || file.name || '未命名' }}</text>
             <view class="file-item__meta-row">
@@ -164,7 +166,18 @@
       @delete="onDelete"
     />
 
+    <FileTextPreviewSheet
+      :visible="textPreviewVisible"
+      :file-name="textPreviewFileName"
+      :file-size="textPreviewFileSize"
+      :content="textPreviewContent"
+      :loading="textPreviewLoading"
+      :truncated="textPreviewTruncated"
+      @close="textPreviewVisible = false"
+    />
+
     <AppDialogHost />
+    <AppLightbox />
   </view>
 </template>
 
@@ -179,7 +192,9 @@ import EmptyState from '@/shared/ui/primitives/EmptyState.vue'
 import FabButton from '@/shared/ui/layout/FabButton.vue'
 import FileThumb from '@/shared/ui/data/FileThumb.vue'
 import FileActionSheet from '@/platform/support/file/pages/components/FileActionSheet.vue'
+import FileTextPreviewSheet from '@/platform/support/file/pages/components/FileTextPreviewSheet.vue'
 import AppDialogHost from '@/shared/ui/feedback/AppDialogHost.vue'
+import AppLightbox from '@/shared/ui/feedback/AppLightbox.vue'
 import PermissionBlock from '@/shared/ui/feedback/PermissionBlock.vue'
 import { formatBytes, formatListTime } from '@/shared/utils/format'
 import { useFilePage } from '@/platform/support/file/pages/composables/useFilePage'
@@ -198,6 +213,12 @@ const {
   selectedIds,
   sheetVisible,
   activeFile,
+  textPreviewVisible,
+  textPreviewFileName,
+  textPreviewContent,
+  textPreviewLoading,
+  textPreviewTruncated,
+  textPreviewFileSize,
   list,
   loading,
   finished,
@@ -211,6 +232,7 @@ const {
   toggleSelectMode,
   exitSelectMode,
   onFileTap,
+  onThumbTap,
   onFileLongPress,
   openSheet,
   onDownload,

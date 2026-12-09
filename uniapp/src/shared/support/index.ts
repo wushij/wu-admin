@@ -17,9 +17,6 @@ export {
   getRecycleJobPage,
   restoreJob,
   deleteJobPermanent,
-  getRecycleJobLogPage,
-  restoreJobLog,
-  deleteJobLogPermanent,
 } from './job/api'
 export * from './job/types'
 export {

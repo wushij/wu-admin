@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
+import com.admin.server.platform.config.infrastructure.crypto.SysConfigSecretCrypto;
 import com.admin.server.platform.config.infrastructure.persistence.po.SysConfigGroupDO;
 import com.admin.server.platform.config.infrastructure.persistence.mapper.SysConfigGroupMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -29,6 +30,7 @@ public class SysConfigCacheService {
 
     private final RedissonClient redissonClient;
     private final SysConfigGroupMapper configGroupMapper;
+    private final SysConfigSecretCrypto sysConfigSecretCrypto;
 
     public void refreshAll() {
         try {
@@ -37,7 +39,11 @@ public class SysConfigCacheService {
             Map<String, String> snapshot = new HashMap<>();
             for (SysConfigGroupDO row : rows) {
                 if (row.getGroupCode() != null) {
-                    snapshot.put(row.getGroupCode(), StrUtil.nullToEmpty(row.getConfigValue()));
+                    String raw = StrUtil.nullToEmpty(row.getConfigValue());
+                    String encrypted = sysConfigSecretCrypto != null
+                            ? sysConfigSecretCrypto.encryptGroupJsonString(row.getGroupCode(), raw)
+                            : raw;
+                    snapshot.put(row.getGroupCode(), encrypted);
                 }
             }
             RMap<String, String> map = redissonClient.getMap(REDIS_MAP_KEY);
@@ -65,14 +71,17 @@ public class SysConfigCacheService {
                 SysConfigGroupDO row = configGroupMapper.selectOne(
                         new LambdaQueryWrapper<SysConfigGroupDO>().eq(SysConfigGroupDO::getGroupCode, groupCode));
                 if (row != null && StrUtil.isNotBlank(row.getConfigValue())) {
-                    map.put(groupCode, row.getConfigValue());
-                    json = row.getConfigValue();
+                    String cached = sysConfigSecretCrypto != null
+                            ? sysConfigSecretCrypto.encryptGroupJsonString(groupCode, row.getConfigValue())
+                            : row.getConfigValue();
+                    map.put(groupCode, cached);
+                    json = cached;
                 }
             }
             if (StrUtil.isBlank(json)) {
                 return new JSONObject();
             }
-            return JSONUtil.parseObj(json);
+            return decryptIfNeeded(groupCode, JSONUtil.parseObj(json));
         } catch (Exception e) {
             log.warn("读取配置缓存失败 groupCode={}，回退数据库", groupCode, e);
             return loadGroupJsonFromDb(groupCode);
@@ -85,7 +94,13 @@ public class SysConfigCacheService {
         if (row == null || StrUtil.isBlank(row.getConfigValue())) {
             return new JSONObject();
         }
-        return JSONUtil.parseObj(row.getConfigValue());
+        return decryptIfNeeded(groupCode, JSONUtil.parseObj(row.getConfigValue()));
+    }
+
+    private JSONObject decryptIfNeeded(String groupCode, JSONObject stored) {
+        return sysConfigSecretCrypto != null
+                ? sysConfigSecretCrypto.decryptGroupJson(groupCode, stored)
+                : stored;
     }
 
     /** 管理端导出全量配置快照（可选） */

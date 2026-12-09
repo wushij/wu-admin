@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getConfig } from '@/shared/site/api'
+import { getConfig, type AuthPublicConfig } from '@/shared/site/api'
 import { setSecurityConfig } from '@/shared/security/security-config'
 
 let configPromise: Promise<void> | null = null
@@ -9,6 +9,12 @@ export const useSiteStore = defineStore('site', () => {
   const disableDevtool = ref(false)
   const aiAssistantEnabled = ref(true)
   const configLoaded = ref(false)
+
+  /**
+   * 服务端下发的完整公开配置。
+   * <p>登录页、注册页、布局壳与个人中心统一从这里读取，避免各自重复请求 {@code /auth/config}。</p>
+   */
+  const publicConfig = ref<AuthPublicConfig | null>(null)
 
   /**
    * 国密运行时状态（由服务端配置文件决定，页面只读展示）。
@@ -39,11 +45,20 @@ export const useSiteStore = defineStore('site', () => {
     icpUrl: 'https://beian.miit.gov.cn'
   })
 
-  async function loadConfig() {
+  /**
+   * 加载站点公开配置。
+   *
+   * <p>并发去重：应用启动、路由守卫、登录页可能同时触发，复用同一个进行中的请求；
+   * 已加载且未强制刷新时直接复用内存数据。保存系统配置后需要最新值时传 {@code force=true}。</p>
+   */
+  async function loadConfig(force = false): Promise<void> {
+    if (configPromise) return configPromise
+    if (configLoaded.value && !force) return
     configPromise = (async () => {
       try {
         const res = await getConfig()
         const data = res.data
+        publicConfig.value = data || null
         if (data?.site) {
           siteConfig.value = {
             ...siteConfig.value,
@@ -72,11 +87,12 @@ export const useSiteStore = defineStore('site', () => {
         dbEncryptEnabled.value = data?.security?.dbEncryptEnabled === true
         blindIndexEnabled.value = data?.security?.blindIndexEnabled === true
         sm2KeyVersion.value = Number(data?.security?.sm2KeyVersion) || 1
+        // 仅在真正拉取成功后标记已加载；失败时不锁死，确保后续进入登录页等场景可自动重试
+        configLoaded.value = true
       } catch {
         disableDevtool.value = false
         aiAssistantEnabled.value = true
       } finally {
-        configLoaded.value = true
         configPromise = null
       }
     })()
@@ -84,7 +100,7 @@ export const useSiteStore = defineStore('site', () => {
   }
 
   function ensureConfigLoaded() {
-    if (configLoaded.value) return Promise.resolve()
+    if (configLoaded.value && publicConfig.value != null) return Promise.resolve()
     return loadConfig()
   }
 
@@ -96,6 +112,7 @@ export const useSiteStore = defineStore('site', () => {
     disableDevtool,
     aiAssistantEnabled,
     configLoaded,
+    publicConfig,
     siteConfig,
     dbEncryptEnabled,
     blindIndexEnabled,

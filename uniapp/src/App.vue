@@ -4,6 +4,7 @@
   <AiWuAssistant />
   <AppSnackbar />
   <AppLightbox />
+  <RiskChallengeHost />
 </template>
 
 <script setup lang="ts">
@@ -14,6 +15,7 @@ import H5BackButton from '@/shared/nav/stack/H5BackButton.vue'
 import { AiWuAssistant } from '@/platform/assistant'
 import AppSnackbar from '@/shared/ui/feedback/AppSnackbar.vue'
 import AppLightbox from '@/shared/ui/feedback/AppLightbox.vue'
+import RiskChallengeHost from '@/app/components/RiskChallengeHost.vue'
 import { useUserStore } from '@/shared/session/user.store'
 import { useAppStore } from '@/shared/site/app.store'
 import { setupRouteGuard, bootstrapSession } from '@/app/router/route-guard'

@@ -17,6 +17,13 @@ public interface SecurityFacade {
 
     boolean isBlocked(String ip);
 
+    /**
+     * 判断指定风险主体（支持 {@code user:<id>} / {@code ip:<ip>} / 裸 IP）在风控启用时是否处于封禁状态。
+     */
+    default boolean isPrincipalBlocked(String principal) {
+        return false;
+    }
+
     void unblockPrincipal(String principal, boolean resetRisk);
 
     /** 清理指定时间之前的安全事件，返回删除条数 */

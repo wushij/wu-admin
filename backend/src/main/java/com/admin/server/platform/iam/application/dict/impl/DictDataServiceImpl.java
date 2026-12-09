@@ -98,6 +98,8 @@ public class DictDataServiceImpl extends ServiceImpl<DictDataMapper, DictDataDO>
 
     @Override
     public void delete(Long id) {
+        DictDataDO data = super.getById(id);
+        OperLogContext.setAction("删除字典数据「" + OperLogContext.displayName(data == null ? null : data.getDictLabel(), id) + "」");
         if (!removeById(id)) {
             throw new BusinessException(404, "字典数据不存在");
         }
@@ -114,6 +116,7 @@ public class DictDataServiceImpl extends ServiceImpl<DictDataMapper, DictDataDO>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void restore(Long id) {
+        OperLogContext.setAction("恢复字典数据");
         int rows = baseMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站字典数据不存在");
@@ -124,6 +127,7 @@ public class DictDataServiceImpl extends ServiceImpl<DictDataMapper, DictDataDO>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deletePermanent(Long id) {
+        OperLogContext.setAction("彻底删除字典数据");
         int rows = baseMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站字典数据不存在");

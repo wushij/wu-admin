@@ -26,11 +26,8 @@ export interface ClientSecurityConfig {
   sm3SignKey?: string
 }
 
-/**
- * 移动端会话级随机 ID（纯内存，不持久化）。
- * 每次 App 冷启动重新生成，用于 X-Client-Id 请求头和 /auth/session-sign-init 接口。
- */
-const _clientId: string = (() => {
+/** 生成 32 位随机移动端会话 ID（纯内存，不持久化） */
+function generateClientId(): string {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
   const bytes = new Uint8Array(32)
   if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
@@ -41,7 +38,14 @@ const _clientId: string = (() => {
   let id = ''
   for (let i = 0; i < 32; i++) id += chars[bytes[i] % chars.length]
   return id
-})()
+}
+
+/**
+ * 移动端会话级随机 ID（纯内存，不持久化）。
+ * 每次冷启动或登出重置时重新生成，用于 X-Client-Id 请求头和 /auth/session-sign-init 接口，
+ * 避免 401/被踢回登录页后沿用已绑定旧账号的 clientId 导致匿名协商 403。
+ */
+let _clientId: string = generateClientId()
 
 /** 内存闭包安全配置（不持久化到任何存储介质，包括 uni.setStorageSync） */
 let securityConfig: ClientSecurityConfig = {}
@@ -54,6 +58,10 @@ export function getClientId(): string {
 /** 合并更新安全配置（仅更新内存闭包，严禁写入 uni.setStorageSync/LocalStorage） */
 export function setSecurityConfig(next: ClientSecurityConfig): void {
   securityConfig = { ...securityConfig, ...next }
+  if (next.sm3SignKey || next.sm4Key) {
+    sessionSignRetryAfter = 0
+    sessionSignLastFailureKind = null
+  }
 }
 
 /** 读取当前安全配置快照 */
@@ -61,12 +69,15 @@ export function getSecurityConfig(): Readonly<ClientSecurityConfig> {
   return securityConfig
 }
 
-/** 重置安全配置（登出时调用） */
+/** 重置安全配置（登出或 401 会话失效时调用） */
 export function resetSecurityConfig(): void {
   // 只清除会话密钥，保留签名/加密开关：
   // 开关来自 /auth/config 且只加载一次，若一并清空，
-  // 退出后重新登录会因开关丢失而不再附加 X-Signature，导致后端 403
+  // 退出后重新登录会因开关丢失而不再附加 X-Signature，导致后端 403；
+  // 同时轮换 clientId，避免 401 被踢未触发后端 releaseOnLogout 时，
+  // 跳回登录页沿用已绑定旧账号的 clientId 触发匿名协商 403。
   clearSignKeys()
+  _clientId = generateClientId()
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -80,11 +91,43 @@ function stopHeartbeatTimer(): void {
 
 function startHeartbeatTimer(httpInstance: LuchRequestInstance): void {
   stopHeartbeatTimer()
-  // 每 20 分钟自动静默刷新一次签名密钥，防止 Redis Key 过期
+  // 每 20 分钟自动静默续期一次签名密钥，防止 Redis Key 过期；
+  // 续期期间不预先清空内存密钥，避免与在途 encrypted 响应并发冲突误踢登录。
   refreshTimer = setTimeout(() => {
-    clearSignKeys()
-    requestSessionSignKey(httpInstance).catch(() => {})
+    void refreshSessionSignKey(httpInstance)
   }, 20 * 60 * 1000)
+}
+
+async function refreshSessionSignKey(httpInstance: LuchRequestInstance): Promise<void> {
+  try {
+    const res = (await httpInstance.post(
+      '/auth/session-sign-init',
+      undefined,
+      {
+        params: { clientId: getClientId() },
+        skipEncrypt: true,
+      } as unknown as Parameters<LuchRequestInstance['post']>[2],
+    )) as unknown as {
+      data?: SessionSignPayload
+      enabled?: boolean
+      sm3SignKey?: string
+      sm4Key?: string
+    }
+    const payload = res?.data ?? res
+    if (payload?.enabled) {
+      setSecurityConfig({
+        sm3SignKey: payload.sm3SignKey,
+        sm4Key: payload.sm4Key,
+      })
+      sessionSignPromise = Promise.resolve(res)
+      startHeartbeatTimer(httpInstance)
+    }
+  } catch {
+    // 保活失败不清理在用密钥，延后重试，交由真实过期时的 403 自愈兜底
+    refreshTimer = setTimeout(() => {
+      void refreshSessionSignKey(httpInstance)
+    }, 60 * 1000)
+  }
 }
 
 /**
@@ -103,12 +146,60 @@ export function clearSignKeys(): void {
   // 同时清空 Promise 缓存，确保下次调用可重新获取新密钥
   sessionSignPromise = null
   sessionSignRetryAfter = 0
+  sessionSignLastFailureKind = null
 }
 
 let sessionSignPromise: Promise<unknown> | null = null
 /** 初始化失败后的冷却截止时间：未登录/缺人机凭证时避免每个请求都打一次 session-sign-init */
 let sessionSignRetryAfter = 0
-const SESSION_SIGN_FAIL_BACKOFF_MS = 30_000
+let sessionSignLastFailureKind: 'auth' | 'transient' | null = null
+const SESSION_SIGN_AUTH_BACKOFF_MS = 30_000
+/** 网络/5xx 临时抖动不加长冷却，仅靠并发锁去重，保证网络恢复即可立即重试 */
+const SESSION_SIGN_TRANSIENT_BACKOFF_MS = 0
+
+/**
+ * 判断移动端会话密钥初始化失败是否属于明确的「鉴权/会话无效」（401/400缺人机凭证/403归属不匹配）。
+ * 网络超时、断网、5xx、429 限流等临时抖动返回 false，避免误删本地 Token 踢用户下线。
+ */
+export function isSessionAuthFailureError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const record = err as {
+    isSessionAuthFailure?: boolean
+    statusCode?: number
+    message?: string
+    data?: { code?: number; message?: string; msg?: string }
+    response?: { status?: number; statusCode?: number; data?: { code?: number; message?: string; msg?: string } }
+  }
+  if (typeof record.isSessionAuthFailure === 'boolean') {
+    return record.isSessionAuthFailure
+  }
+  const status =
+    record.statusCode
+    ?? record.response?.statusCode
+    ?? record.response?.status
+    ?? record.data?.code
+    ?? record.response?.data?.code
+  if (typeof status === 'number') {
+    if (status === 401 || status === 400 || status === 403) return true
+    if (status >= 500 || status === 429) return false
+  }
+  const msg = record.data?.message || record.data?.msg || record.response?.data?.message || record.message || ''
+  if (
+    msg.includes('401')
+    || msg.includes('403')
+    || msg.includes('400')
+    || msg.includes('登录已过期')
+    || msg.includes('未登录')
+    || msg.includes('具备登录态')
+    || msg.includes('人机校验')
+    || msg.includes('会话标识')
+    || msg.includes('权限不足')
+    || msg.includes('安全会话已失效')
+  ) {
+    return true
+  }
+  return false
+}
 
 /**
  * 请求初始化会话签名密钥。
@@ -139,7 +230,10 @@ export function requestSessionSignKey(httpInstance: LuchRequestInstance): Promis
 
   // 失败冷却期内直接拒绝，避免未登录或缺少人机凭证时刷屏式请求
   if (Date.now() < sessionSignRetryAfter) {
-    return Promise.reject(new Error('会话密钥初始化失败，请稍后重试'))
+    const backoffErr = Object.assign(new Error('会话密钥初始化失败，请稍后重试'), {
+      isSessionAuthFailure: sessionSignLastFailureKind === 'auth',
+    })
+    return Promise.reject(backoffErr)
   }
 
   // Promise 锁：正在请求中，复用同一个 Promise，防止并发多次
@@ -172,12 +266,16 @@ export function requestSessionSignKey(httpInstance: LuchRequestInstance): Promis
         startHeartbeatTimer(httpInstance)
       }
       sessionSignRetryAfter = 0
+      sessionSignLastFailureKind = null
       // 成功后不清空 Promise，保持为已 resolved 的缓存，防止后续调用重复发请求
       return res
     } catch (err) {
-      // 失败时清空 Promise，允许冷却期后重试
+      // 失败时清空 Promise，允许冷却期后重试；网络/5xx 抖动仅做极短退避，不长时锁死
       sessionSignPromise = null
-      sessionSignRetryAfter = Date.now() + SESSION_SIGN_FAIL_BACKOFF_MS
+      const isAuthFailure = isSessionAuthFailureError(err)
+      sessionSignLastFailureKind = isAuthFailure ? 'auth' : 'transient'
+      sessionSignRetryAfter =
+        Date.now() + (isAuthFailure ? SESSION_SIGN_AUTH_BACKOFF_MS : SESSION_SIGN_TRANSIENT_BACKOFF_MS)
       stopHeartbeatTimer()
       throw err
     }

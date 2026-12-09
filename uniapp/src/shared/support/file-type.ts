@@ -26,9 +26,17 @@ export function isText(file: FileRecord | null | undefined) {
   if (!file) return false
   const ext = fileSuffix(file)
   const textSuffixes = [
-    '.txt', '.md', '.json', '.xml', '.yaml', '.yml', '.ini', '.log', '.csv', '.js', '.ts', '.vue', '.html', '.css',
+    '.txt', '.md', '.markdown', '.json', '.xml', '.yaml', '.yml', '.ini', '.log', '.csv', '.js', '.ts', '.vue', '.html', '.css',
   ]
   return file.fileType?.startsWith('text/') || textSuffixes.includes(ext)
+}
+
+export function isMarkdown(file: FileRecord | null | undefined) {
+  if (!file) return false
+  const type = file.fileType?.toLowerCase() || ''
+  if (type === 'text/markdown' || type === 'text/x-markdown') return true
+  const ext = fileSuffix(file)
+  return ext === '.md' || ext === '.markdown'
 }
 
 export function isArchive(file: FileRecord | null | undefined) {

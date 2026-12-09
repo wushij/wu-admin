@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { parseDownloadFilename, triggerBlobDownload } from '@/shared/utils/file-url'
 
 /**
  * 列表导出契约（模块路径 / 文件名 / 鉴权下载）。
@@ -70,30 +71,6 @@ export function buildExportFilename(module: ExportModule, format: ExportFormat, 
 
 const EXPORT_MAX_ROWS = 10_000
 
-/** 从 Content-Disposition 解析文件名 */
-function parseFilename(disposition: string | undefined): string | null {
-  if (!disposition) return null
-  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i)
-  if (utf8Match?.[1]) {
-    try {
-      return decodeURIComponent(utf8Match[1])
-    } catch {
-      return utf8Match[1]
-    }
-  }
-  const plainMatch = disposition.match(/filename="?([^";]+)"?/i)
-  return plainMatch?.[1] ?? null
-}
-
-function triggerBrowserDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
 /** 判断 blob 是否为后端 JSON 错误体 */
 async function tryParseErrorBlob(blob: Blob): Promise<string | null> {
   if (!blob.type.includes('json') && blob.size > 512) {
@@ -139,8 +116,8 @@ export async function downloadListExport(options: ListExportOptions): Promise<vo
     throw new Error(errMsg)
   }
 
-  const filename = parseFilename(res.headers['content-disposition']) || defaultFilename
-  triggerBrowserDownload(blob, filename)
+  const filename = parseDownloadFilename(res.headers['content-disposition']) || defaultFilename
+  triggerBlobDownload(blob, filename)
 }
 
 export { EXPORT_MAX_ROWS }

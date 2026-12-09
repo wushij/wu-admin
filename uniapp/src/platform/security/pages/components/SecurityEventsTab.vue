@@ -3,7 +3,7 @@
     <MonitorPanel title="筛选条件">
       <SearchBar
         :model-value="ipaddr"
-        placeholder="搜索客户端 IP"
+        placeholder="搜索 IP / 用户名 / user:ID"
         @update:model-value="$emit('update:ipaddr', $event)"
         @search="$emit('search')"
       />
@@ -55,7 +55,7 @@
         </view>
 
         <view class="security-card__row">
-          <text class="security-card__ip">{{ item.ipaddr }}</text>
+          <text class="security-card__ip">{{ formatEventSubject(item) }}</text>
           <text class="security-card__time">{{ formatDateTime(item.createTime, true) }}</text>
         </view>
 
@@ -107,6 +107,13 @@ defineEmits<{
   clear: []
   'open-detail': [item: SecurityEventVO]
 }>()
+function formatEventSubject(item: SecurityEventVO): string {
+  const account = (item.username || item.nickname || '').trim()
+  if (item.principal?.startsWith('user:') && account) {
+    return item.ipaddr ? `${account} · ${item.ipaddr}` : `${account}（${item.principal}）`
+  }
+  return item.ipaddr || item.principal || '—'
+}
 </script>
 
 <style lang="scss" scoped>
@@ -149,12 +156,17 @@ defineEmits<{
 }
 
 .security-card__ip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: $font-size-base;
   font-weight: $font-weight-semibold;
   color: $color-text-primary;
 }
 
 .security-card__time {
+  flex-shrink: 0;
   font-size: $font-size-xs;
   color: $color-text-secondary;
 }

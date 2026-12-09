@@ -7,17 +7,20 @@ import com.admin.server.platform.support.infrastructure.persistence.po.SysFileDO
 import com.admin.server.platform.support.infrastructure.persistence.mapper.SysFileMapper;
 import com.admin.server.platform.iam.api.DataScopeFacade;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * 文件中心与聊天附件的对象存储归属校验。
  * <p>
  * 这些对象在上传时都会写入 {@code sys_file}，因此可以按 object key 反查记录，
- * 再复用组织数据范围判断当前用户是否可见。对于未入库的历史直传对象，无法判定归属，
- * 保持可读以避免破坏存量链接。
+ * 再复用组织数据范围判断当前用户是否可见。历史版本还存在无 {@code files/} 前缀的裸日期路径
+ * （{@code yyyy/MM/dd/...}），同样按库表记录判定；无法反查到记录的历史直传对象默认拒绝
+ * （Fail-Closed），仅旧聊天前缀可在显式开启兼容开关后放行，避免用未入库 objectKey 绕过归属校验。
  * </p>
  */
 @Component
@@ -28,10 +31,23 @@ public class SysFileStorageAccessGuard implements StorageObjectAccessGuard {
     private static final String CHAT_ROOT_PREFIX = "chat/";
     private static final String CHAT_IMAGE_LEGACY_PREFIX = "images/chat/";
     private static final String CHAT_FILE_LEGACY_PREFIX = "files/chat/";
+    private static final Pattern LEGACY_CHAT_PATH_PATTERN =
+            Pattern.compile("^(?:images|files)/chat/(?:\\d{8}/)?[^/]+$");
+
+    /** 历史文件中心直传路径（旧版本无 files/ 前缀）：{yyyy}/{MM}/{dd}/{file}，必须能反查 sys_file 记录才放行 */
+    private static final Pattern LEGACY_FILE_CENTER_PATH_PATTERN =
+            Pattern.compile("^\\d{4}/\\d{2}/\\d{2}/[^/]+$");
 
     private final SysFileMapper sysFileMapper;
 
     private final DataScopeFacade dataScopeFacade;
+
+    /**
+     * 历史无库表记录的聊天附件回退开关，默认严格关闭（Fail-Closed）；
+     * 仅存在老旧历史迁移数据时可按需显式打开。
+     */
+    @Value("${app.storage.legacy-chat-fallback-enabled:false}")
+    private boolean legacyChatFallbackEnabled = false;
 
     @Override
     public boolean supports(String objectName) {
@@ -39,7 +55,8 @@ public class SysFileStorageAccessGuard implements StorageObjectAccessGuard {
                 && (objectName.startsWith(FILE_CENTER_PREFIX)
                 || objectName.startsWith(CHAT_ROOT_PREFIX)
                 || objectName.startsWith(CHAT_IMAGE_LEGACY_PREFIX)
-                || objectName.startsWith(CHAT_FILE_LEGACY_PREFIX));
+                || objectName.startsWith(CHAT_FILE_LEGACY_PREFIX)
+                || LEGACY_FILE_CENTER_PATH_PATTERN.matcher(objectName).matches());
     }
 
     @Override
@@ -77,11 +94,11 @@ public class SysFileStorageAccessGuard implements StorageObjectAccessGuard {
     }
 
     /**
-     * 旧版本聊天附件曾经直接落盘、没有 sys_file 记录，为兼容存量链接保留只读白名单。
+     * 仅在显式开启历史兼容开关且符合严格旧聊天命名规则时放行，默认关闭避免绕过库表鉴权。
      */
     private boolean isLegacyReadablePrefix(String objectName) {
-        return objectName != null
-                && (objectName.startsWith(CHAT_IMAGE_LEGACY_PREFIX)
-                || objectName.startsWith(CHAT_FILE_LEGACY_PREFIX));
+        return legacyChatFallbackEnabled
+                && objectName != null
+                && LEGACY_CHAT_PATH_PATTERN.matcher(objectName).matches();
     }
 }

@@ -107,4 +107,11 @@ public interface AntiBotRiskService extends RiskScoringApi {
      * 标记主体已通过一次风控挑战，短时间内不再重复要求。
      */
     void markChallengePassed(RiskPrincipal subject);
+
+    /**
+     * 记录管理员手动封禁/解封审计事件（不追加风险分，仅入安全事件表便于追溯）。
+     */
+    default void recordManualAudit(String principal, String operatorIp, String eventType,
+                                   String action, String uri, String userAgent, String reason) {
+    }
 }

@@ -65,8 +65,8 @@
         <el-tag v-if="!siteStore.blindIndexEnabled" size="small" type="warning" class="inactive-tag">未配置密钥</el-tag>
       </el-form-item>
       <el-form-item label="口令哈希算法">
-        <el-tag size="small" type="success">SM3-KDF（1 万轮加盐迭代）</el-tag>
-        <span class="unit">新口令一律使用国密 SM3-KDF；存量 BCrypt 在用户下次登录成功后自动静默升级</span>
+        <el-tag size="small" type="success">PBKDF2-HMAC-SM3（15 万轮）</el-tag>
+        <span class="unit">新口令使用标准 PBKDF2-HMAC-SM3（15 万轮）；存量 v1/BCrypt 在用户下次登录成功后自动静默升级</span>
       </el-form-item>
       <el-form-item label="SM2 公钥版本">
         <el-tag size="small" type="info">v{{ siteStore.sm2KeyVersion }}</el-tag>
@@ -137,15 +137,57 @@
         <span class="unit">60 秒内导出/下载次数达到该值判定为批量拉取，默认 5</span>
         <el-tag v-if="behaviorOff" size="small" type="info" class="inactive-tag">当前不生效：行为识别或风控总开关已关闭</el-tag>
       </el-form-item>
+      <el-form-item label="404 扫描阈值">
+        <el-input-number :model-value="draft.riskPathScanThreshold ?? 15" :min="5" :max="200" :step="5" :disabled="!canEdit || behaviorOff" @update:model-value="(v) => draft.riskPathScanThreshold = Number(v) || 15" />
+        <span class="unit">60 秒内访问不同 404 路径数达到该值判定为目录/漏洞扫描，默认 15</span>
+        <el-tag v-if="behaviorOff" size="small" type="info" class="inactive-tag">当前不生效：行为识别或风控总开关已关闭</el-tag>
+      </el-form-item>
+      <el-form-item label="风控 IP 白名单" class="textarea-item">
+        <el-input
+          type="textarea"
+          :rows="2"
+          :model-value="draft.riskIpWhitelist ?? ''"
+          :disabled="!canEdit || riskOff"
+          placeholder="支持单个 IP 或 CIDR 网段，逗号或换行分隔（如 10.0.0.0/8, 203.0.113.5）"
+          @update:model-value="(v) => draft.riskIpWhitelist = String(v || '')"
+        />
+        <span class="unit">白名单内 IP 免自动封禁、限流与挑战（办公网出口、健康检查探针、支付网关等）</span>
+      </el-form-item>
+      <el-form-item label="自定义拦截 UA" class="textarea-item">
+        <el-input
+          type="textarea"
+          :rows="2"
+          :model-value="draft.riskCustomUaKeywords ?? ''"
+          :disabled="!canEdit || riskOff"
+          placeholder="逗号或换行分隔，大小写不敏感（如 custom-bot, bad-crawler）"
+          @update:model-value="(v) => draft.riskCustomUaKeywords = String(v || '')"
+        />
+        <span class="unit">叠加于内置爬虫/漏扫特征库之上，实时生效</span>
+      </el-form-item>
       <el-form-item label="告警 Webhook">
-        <el-input :model-value="draft.riskAlertWebhook ?? ''" :disabled="!canEdit || riskOff" placeholder="https://..." clearable @update:model-value="(v) => draft.riskAlertWebhook = String(v || '')" />
-        <span class="unit">封禁、挑战、警告事件会 POST 到该地址；留空表示不推送</span>
+        <div class="webhook-input-row">
+          <el-input
+            :model-value="draft.riskAlertWebhook ?? ''"
+            :disabled="!canEdit || riskOff"
+            placeholder="https://..."
+            clearable
+            @update:model-value="(v) => draft.riskAlertWebhook = String(v || '')"
+          />
+          <el-button
+            :disabled="!canEdit || riskOff || !String(draft.riskAlertWebhook || '').trim()"
+            :loading="testingWebhook"
+            @click="handleTestWebhook"
+          >
+            测试推送
+          </el-button>
+        </div>
+        <span class="unit">警告、挑战、封禁事件自动推送（自动适配钉钉、企业微信、飞书及通用 JSON）；留空不推送</span>
         <el-tag v-if="riskOff" size="small" type="info" class="inactive-tag">当前不生效：风控总开关已关闭</el-tag>
       </el-form-item>
       <el-divider content-position="left">蜜罐诱捕</el-divider>
       <el-form-item label="启用蜜罐">
         <el-switch :model-value="draft.honeypotEnabled ?? false" :disabled="!canEdit" @update:model-value="(v) => draft.honeypotEnabled = !!v" />
-        <span class="unit">开启后 /api/system/internal/ 下的诱饵路径对匿名请求开放，命中即追加风险分并封禁来源 IP（记分与封禁依赖风控总开关）</span>
+        <span class="unit">开启后 /api/system/internal/ 及常见高危漏扫路径（/.env、/.git/config、/backup.sql、/druid 等）对匿名请求开放诱捕，命中即追加风险分并封禁来源（依赖风控总开关）</span>
       </el-form-item>
       <el-form-item label="命中风险分">
         <el-input-number :model-value="draft.honeypotRiskDelta ?? 80" :min="20" :max="500" :disabled="!canEdit || honeypotRiskOff" @update:model-value="(v) => draft.honeypotRiskDelta = Number(v) || 80" />
@@ -168,8 +210,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { ConfigGroupMap } from '@/platform/config/settings/types'
+import { testRiskAlertWebhook } from '@/platform/security'
+import { toastLocalError } from '@/shared/http/axiosError'
 import { getSecurityConfig } from '@/shared/security/security-config'
 import { useSiteStore } from '@/shared/site/site.store'
 
@@ -199,6 +244,22 @@ const sm2KeyReady = computed(() => {
   void props.draft
   return !!getSecurityConfig().sm2PublicKey
 })
+
+const testingWebhook = ref(false)
+
+async function handleTestWebhook() {
+  const url = String(props.draft.riskAlertWebhook || '').trim()
+  if (!url || testingWebhook.value) return
+  testingWebhook.value = true
+  try {
+    await testRiskAlertWebhook(url)
+    ElMessage.success('测试告警推送成功，请检查群机器人或网关接收情况')
+  } catch (err) {
+    toastLocalError(err, '测试告警推送失败')
+  } finally {
+    testingWebhook.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -208,6 +269,28 @@ const sm2KeyReady = computed(() => {
 
 .security-form :deep(.el-form-item__content) {
   flex-wrap: nowrap;
+}
+
+.security-form :deep(.textarea-item .el-form-item__content) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.security-form :deep(.textarea-item .unit) {
+  margin-left: 0;
+  white-space: normal;
+}
+
+.webhook-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.webhook-input-row :deep(.el-input) {
+  flex: 1;
 }
 
 .security-form .unit {

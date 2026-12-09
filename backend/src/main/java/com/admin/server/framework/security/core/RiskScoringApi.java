@@ -37,4 +37,11 @@ public interface RiskScoringApi {
      * 标记主体已通过风控挑战
      */
     void markChallengePassed(RiskPrincipal subject);
+
+    /**
+     * 判断客户端 IP 是否命中风控白名单（白名单内免自动封禁与拦截）
+     */
+    default boolean isIpWhitelisted(String ip) {
+        return false;
+    }
 }

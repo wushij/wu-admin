@@ -1,18 +1,27 @@
 package com.admin.server.framework.security.core.service;
 
+import com.admin.server.framework.security.core.RiskPrincipal;
+import com.admin.server.framework.security.core.RiskScoringApi;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RAtomicLong;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -78,5 +87,41 @@ class VerificationCodeGuardTest {
 
         assertEquals("验证过于频繁，请稍后再试",
                 verificationCodeGuard.checkIpLimit("sms-verify", "1.2.3.4"));
+    }
+
+    @Test
+    @DisplayName("验证码爆破触顶与 IP 频控超限时联动上报 CODE_BRUTE_FORCE，且绝不泄露手机号明文")
+    void bruteForceReportsRiskWithoutLeakingPii() {
+        RiskScoringApi riskScoringApi = mock(RiskScoringApi.class);
+        VerificationCodeGuard wiredGuard = new VerificationCodeGuard(redissonClient, riskScoringApi);
+
+        RAtomicLong ipCounter = mock(RAtomicLong.class);
+        when(ipCounter.incrementAndGet()).thenReturn(21L);
+        when(redissonClient.getAtomicLong(contains(":ip:"))).thenReturn(ipCounter);
+
+        assertEquals("验证过于频繁，请稍后再试", wiredGuard.checkIpLimit("sms-login", "11.22.33.44"));
+        verify(riskScoringApi).addRisk(eq(RiskPrincipal.ofIp("11.22.33.44")), eq(25),
+                eq("CODE_BRUTE_FORCE"), eq("WARNING"), any(), any(), any(), contains("频率超限"));
+
+        // 手机号失败达 5 次：应从当前请求上下文提取真实 IP，而不是把手机号拼进主体 Key
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/login");
+        req.setRemoteAddr("55.66.77.88");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(req));
+        try {
+            RAtomicLong failCounter = mock(RAtomicLong.class);
+            when(failCounter.incrementAndGet()).thenReturn(5L);
+            when(redissonClient.getAtomicLong(contains("auth:verify:fail:"))).thenReturn(failCounter);
+
+            wiredGuard.recordFailure("sms-login", "13800138000");
+
+            ArgumentCaptor<RiskPrincipal> captor = ArgumentCaptor.forClass(RiskPrincipal.class);
+            verify(riskScoringApi, times(2)).addRisk(captor.capture(), eq(25),
+                    eq("CODE_BRUTE_FORCE"), eq("WARNING"), any(), any(), any(), anyString());
+            RiskPrincipal secondPrincipal = captor.getAllValues().get(1);
+            assertEquals("ip:55.66.77.88", secondPrincipal.key());
+            assertFalse(secondPrincipal.key().contains("13800138000"));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 }

@@ -1,41 +1,105 @@
 package com.admin.server.platform.support.infrastructure.quartz;
 
+import com.admin.server.framework.quartz.annotation.AllowedJobTarget;
 import com.admin.server.framework.quartz.util.SpringUtils;
 import com.admin.server.platform.support.infrastructure.persistence.po.SysJobDO;
+import com.admin.server.platform.support.infrastructure.task.SystemJobTask;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.lang.NonNull;
 import org.springframework.util.StringUtils;
 
 import java.lang.reflect.Method;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 @Slf4j
 public final class JobInvokeUtil {
 
+    /** Bean 名与方法名仅允许安全标识符字符，防止 SpEL/特殊字符注入 */
+    private static final Pattern SAFE_IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
+
     private JobInvokeUtil() {
     }
 
+    /**
+     * 校验调用目标是否位于允许执行的 {@link AllowedJobTarget} 白名单中。
+     * <p>保存/修改任务与反射执行前必须同时通过此校验。</p>
+     */
+    public static void validateAllowedTarget(String invokeTarget) {
+        resolveTarget(invokeTarget, false);
+    }
+
     public static void invokeMethod(SysJobDO job) throws Exception {
-        String invokeTarget = job.getInvokeTarget();
+        ResolvedTarget resolved = resolveTarget(job != null ? job.getInvokeTarget() : null, true);
+        if (resolved.params().length > 0) {
+            resolved.method().invoke(resolved.bean(), resolved.params());
+        } else {
+            resolved.method().invoke(resolved.bean());
+        }
+    }
+
+    private static ResolvedTarget resolveTarget(String invokeTarget, boolean requireBeanInstance) {
         if (!StringUtils.hasText(invokeTarget)) {
             throw new IllegalArgumentException("调用目标不能为空");
         }
-        if (!invokeTarget.contains(".")) {
+        String trimmed = invokeTarget.trim();
+        if (!trimmed.contains(".")) {
             throw new IllegalArgumentException("调用目标格式错误，正确格式：beanName.methodName 或 beanName.methodName('参数')");
         }
 
-        String beanName = getBeanName(invokeTarget);
-        String methodName = getMethodName(invokeTarget);
-        Object[] methodParams = getMethodParams(invokeTarget);
-
-        Object bean = SpringUtils.getBean(beanName);
-        if (methodParams != null && methodParams.length > 0) {
-            Method method = bean.getClass().getMethod(methodName, getMethodParamsType(methodParams));
-            method.invoke(bean, methodParams);
-        } else {
-            Method method = bean.getClass().getMethod(methodName);
-            method.invoke(bean);
+        String beanName = getBeanName(trimmed);
+        String methodName = getMethodName(trimmed);
+        if (!SAFE_IDENTIFIER.matcher(beanName).matches() || !SAFE_IDENTIFIER.matcher(methodName).matches()) {
+            throw new IllegalArgumentException("调用目标包含非法字符，仅允许标准 Bean 与方法名");
         }
+        Object[] methodParams = getMethodParams(trimmed);
+        Class<?>[] paramTypes = getMethodParamsType(methodParams);
+
+        Object bean = null;
+        Class<?> targetClass;
+        if (SpringUtils.hasApplicationContext()) {
+            if (!SpringUtils.containsBean(beanName)) {
+                throw new IllegalArgumentException("未注册或不允许调度的任务 Bean: " + beanName);
+            }
+            bean = SpringUtils.getBean(beanName);
+            targetClass = AopUtils.getTargetClass(bean);
+        } else {
+            if (requireBeanInstance) {
+                throw new IllegalStateException("Spring 容器尚未就绪，拒绝反射调用定时任务");
+            }
+            // 无 Spring 容器环境（如纯单测）仅认可内建受控的任务 Bean 名与静态类型
+            if (!"systemJobTask".equals(beanName)) {
+                throw new IllegalArgumentException("禁止使用未列入白名单的任务 Bean: " + beanName);
+            }
+            targetClass = SystemJobTask.class;
+        }
+
+        if (!AnnotatedElementUtils.hasAnnotation(targetClass, AllowedJobTarget.class)) {
+            throw new IllegalArgumentException("拒绝执行未授权 @AllowedJobTarget 的定时任务 Bean: " + beanName);
+        }
+
+        Method method = findPublicMethod(targetClass, methodName, paramTypes);
+        if (!AnnotatedElementUtils.hasAnnotation(method, AllowedJobTarget.class)) {
+            throw new IllegalArgumentException(
+                    "拒绝执行未授权 @AllowedJobTarget 的定时任务方法: " + beanName + "." + methodName);
+        }
+        return new ResolvedTarget(bean, method, methodParams);
+    }
+
+    private static Method findPublicMethod(Class<?> targetClass, String methodName, Class<?>[] paramTypes) {
+        try {
+            return paramTypes.length > 0
+                    ? targetClass.getMethod(methodName, paramTypes)
+                    : targetClass.getMethod(methodName);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalArgumentException("定时任务目标方法不存在或参数类型不匹配: "
+                    + targetClass.getSimpleName() + "." + methodName, e);
+        }
+    }
+
+    private record ResolvedTarget(Object bean, Method method, Object[] params) {
     }
 
     private static @NonNull String getBeanName(String invokeTarget) {

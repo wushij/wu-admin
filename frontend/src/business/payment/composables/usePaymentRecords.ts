@@ -3,6 +3,7 @@ import { ElMessage } from 'element-plus'
 import {
   getRecentPayOrders,
   getPayOrderPage,
+  getPayOrderStatus,
   syncPayOrder,
   refundPayOrder,
   getOrderRefunds,
@@ -264,7 +265,8 @@ export function usePaymentRecords() {
     detailLoading.value = true
     try {
       const [orderRes, refundsRes] = await Promise.all([
-        syncPayOrder(order.orderNo),
+        // 查看详情走只读查询，避免每次打开都触发 POST 同步并写入一条「修改」操作日志
+        getPayOrderStatus(order.orderNo),
         getOrderRefunds(order.orderNo),
       ])
       if (orderRes.data) {

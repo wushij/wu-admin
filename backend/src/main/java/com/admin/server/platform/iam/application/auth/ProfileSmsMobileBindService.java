@@ -2,6 +2,7 @@ package com.admin.server.platform.iam.application.auth;
 import lombok.RequiredArgsConstructor;
 
 import cn.hutool.core.util.StrUtil;
+import com.admin.server.framework.security.core.util.SecureRandomUtil;
 import com.admin.server.platform.iam.infrastructure.persistence.po.UserDO;
 import com.admin.server.platform.iam.infrastructure.persistence.mapper.UserMapper;
 import com.admin.server.platform.config.api.AuthConfigPort;
@@ -68,7 +69,8 @@ public class ProfileSmsMobileBindService {
         if (rateErr != null) {
             return rateErr;
         }
-        String code = String.valueOf((int) ((Math.random() * 9 + 1) * 100000));
+        // 绑定或换绑手机号的验证码直接决定账号归属，必须用密码学安全随机数生成
+        String code = String.valueOf(SecureRandomUtil.randomInt(100_000, 1_000_000));
         String template = resolveBindTemplate(self);
         boolean success = StrUtil.isBlank(template)
                 ? smsFacade.sendCode(phone, code)

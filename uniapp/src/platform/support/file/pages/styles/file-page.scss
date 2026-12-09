@@ -143,15 +143,29 @@
     align-items: center;
     gap: 20rpx;
     padding: 24rpx;
-    transition: border-color 0.2s ease, background 0.2s ease;
+    border-radius: 36rpx;
+    border: 2rpx solid rgba(148, 163, 184, 0.14);
+    transition: transform $duration-fast $ease-out, border-color 0.2s ease, background 0.2s ease;
 
     &:active {
-      opacity: 0.94;
+      transform: scale(0.985);
+      opacity: 0.96;
     }
 
     &--selected {
-      border: 1rpx solid rgba(99, 102, 241, 0.45);
+      border-color: rgba(99, 102, 241, 0.5);
       background: rgba(99, 102, 241, 0.06);
+    }
+  }
+
+  .file-item__thumb {
+    flex-shrink: 0;
+    border-radius: 24rpx;
+    overflow: hidden;
+    transition: transform $duration-fast $ease-out;
+
+    &:active {
+      transform: scale(0.94);
     }
   }
 
@@ -262,7 +276,7 @@
     justify-content: center;
     width: 72rpx;
     height: 72rpx;
-    border-radius: $radius-md;
+    border-radius: $radius-full;
 
     &:active {
       background: $color-bg-muted;

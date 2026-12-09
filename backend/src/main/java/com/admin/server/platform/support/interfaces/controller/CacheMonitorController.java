@@ -1,6 +1,7 @@
 package com.admin.server.platform.support.interfaces.controller;
 import lombok.RequiredArgsConstructor;
 
+import com.admin.server.framework.log.annotation.Log;
 import com.admin.server.framework.security.api.RequirePermission;
 import com.admin.server.common.core.CommonResult;
 import com.admin.server.platform.support.interfaces.vo.CacheInfoVO;
@@ -55,6 +56,7 @@ public class CacheMonitorController {
         return CommonResult.success(cacheMonitorService.getValue(key));
     }
 
+    @Log(title = "缓存监控", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "删除缓存键")
     @DeleteMapping
     @RequirePermission("monitor:cache:delete")

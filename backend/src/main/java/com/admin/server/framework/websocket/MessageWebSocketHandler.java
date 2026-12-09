@@ -1,7 +1,11 @@
 package com.admin.server.framework.websocket;
 
+import com.admin.server.framework.security.core.RiskPrincipal;
+import com.admin.server.framework.security.core.RiskScoringApi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -28,9 +32,20 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     private static final Map<Long, java.util.Set<WebSocketSession>> ONLINE_SESSIONS = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final WebSocketCryptoSupport cryptoSupport;
+    private final ObjectProvider<RiskScoringApi> riskScoringApiProvider;
 
+    @Autowired
+    public MessageWebSocketHandler(WebSocketCryptoSupport cryptoSupport,
+                                   ObjectProvider<RiskScoringApi> riskScoringApiProvider) {
+        this.cryptoSupport = cryptoSupport;
+        // 延迟获取风控门面，避免与 AntiBotRiskServiceImpl 互相在构造期实例化导致循环依赖
+        this.riskScoringApiProvider = riskScoringApiProvider;
+    }
+
+    /** 兼容既有 1 参单测构造器 */
     public MessageWebSocketHandler(WebSocketCryptoSupport cryptoSupport) {
         this.cryptoSupport = cryptoSupport;
+        this.riskScoringApiProvider = null;
     }
 
     @Override
@@ -61,6 +76,14 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(@NonNull WebSocketSession session, @NonNull TextMessage message) {
         try {
+            Long currentUserId = getUserId(session);
+            RiskScoringApi riskScoringApi = riskScoringApiProvider != null
+                    ? riskScoringApiProvider.getIfAvailable() : null;
+            if (currentUserId != null && riskScoringApi != null
+                    && riskScoringApi.isBlocked(RiskPrincipal.ofUser(currentUserId, null))) {
+                closeUserSessions(currentUserId, "账号已被安全风控限制");
+                return;
+            }
             // 入站信封消息先解密；解密失败返回 null，直接丢弃，不回退明文解析
             String decryptedPayload = cryptoSupport.decrypt(session.getAttributes(), message.getPayload());
             if (decryptedPayload == null) {
@@ -136,6 +159,42 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
         });
     }
 
+    /**
+     * 强制断开指定账号的全部在线 WebSocket 长连接（用于风控封禁、管理员强退等场景）。
+     *
+     * @return 实际关闭的会话数量
+     */
+    public int closeUserSessions(Long userId, String closeReason) {
+        if (userId == null) {
+            return 0;
+        }
+        java.util.Set<WebSocketSession> sessions = ONLINE_SESSIONS.remove(userId);
+        if (sessions == null || sessions.isEmpty()) {
+            return 0;
+        }
+        int closed = 0;
+        CloseStatus status = new CloseStatus(4003, closeReason == null ? "会话已被系统强制下线" : closeReason);
+        synchronized (sessions) {
+            for (WebSocketSession session : sessions) {
+                if (session != null && session.isOpen()) {
+                    try {
+                        session.close(status);
+                        closed++;
+                    } catch (IOException e) {
+                        log.debug("关闭被踢用户 WebSocket 会话异常: userId={}, error={}", userId, e.getMessage());
+                    }
+                }
+            }
+            sessions.clear();
+        }
+        if (closed > 0) {
+            broadcastPresence(userId, false);
+            log.warn("已强制断开用户 WebSocket 长连接: userId={}, closedSessions={}, reason={}",
+                    userId, closed, closeReason);
+        }
+        return closed;
+    }
+
     public boolean isOnline(Long userId) {
         java.util.Set<WebSocketSession> sessions = ONLINE_SESSIONS.get(userId);
         if (sessions == null || sessions.isEmpty()) {
@@ -176,14 +235,19 @@ public class MessageWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void sendRaw(WebSocketSession session, String json) {
-        if (session != null && session.isOpen() && json != null) {
-            try {
-                // 连接握手时已绑定会话 SM4 密钥；无密钥时加密方法原样返回明文
-                String payload = cryptoSupport.encrypt(session.getAttributes(), json);
-                session.sendMessage(new TextMessage(payload));
-            } catch (IOException e) {
-                log.warn("WS send failed", e);
-            }
+        if (session == null || !session.isOpen() || json == null) {
+            return;
+        }
+        // 加密失败时 encrypt 返回 null：宁可丢弃这一帧，也不把本应加密的内容明文发到网络上
+        String payload = cryptoSupport.encrypt(session.getAttributes(), json);
+        if (payload == null) {
+            log.warn("WS 消息未发送：加密失败 userId={}", getUserId(session));
+            return;
+        }
+        try {
+            session.sendMessage(new TextMessage(payload));
+        } catch (IOException e) {
+            log.warn("WS send failed", e);
         }
     }
 

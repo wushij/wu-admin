@@ -3,8 +3,6 @@
     <AuthParticleBackground />
     <AuthGlassToast />
 
-    <AuthBackNav @click="goBack" />
-
     <view class="forgot-page__content">
       <AuthGlassForm body-class="forgot-glass-body">
         <view class="auth-form__head">
@@ -120,7 +118,6 @@ import AuthInput from '@/platform/iam/auth/components/inputs/AuthInput.vue'
 import AuthPasswordInput from '@/platform/iam/auth/components/inputs/AuthPasswordInput.vue'
 import AuthSubmitButton from '@/platform/iam/auth/components/inputs/AuthSubmitButton.vue'
 import AuthFooterLink from '@/platform/iam/auth/components/shell/AuthFooterLink.vue'
-import AuthBackNav from '@/platform/iam/auth/components/shell/AuthBackNav.vue'
 import { useForgotPasswordForm } from '@/platform/iam/auth/composables/useForgotPasswordForm'
 import { useH5PageHead } from '@/shared/site/h5-head/useH5PageHead'
 import { navigateToLogin } from '@/platform/iam/auth/utils/auth-route'
@@ -149,7 +146,6 @@ const {
   onSliderSuccess,
   submitSmsStep,
   submitReset,
-  goBack,
 } = useForgotPasswordForm()
 
 const stepTitle = computed(() => {
@@ -175,7 +171,7 @@ onMounted(loadConfig)
   z-index: 1;
   min-height: 100vh;
   padding:
-    calc(112rpx + env(safe-area-inset-top))
+    calc(48rpx + env(safe-area-inset-top))
     40rpx
     calc(48rpx + env(safe-area-inset-bottom));
   display: flex;

@@ -1,5 +1,7 @@
 package com.admin.server.framework.storage;
 
+import java.util.List;
+
 /**
  * 私有对象存储文件的归属校验扩展点。
  * <p>
@@ -26,5 +28,21 @@ public interface StorageObjectAccessGuard {
      */
     default boolean canRead(String bucketName, String objectName) {
         return canRead(objectName);
+    }
+
+    /**
+     * 统一执行私有对象读权限仲裁（Fail-Closed）：
+     * 没有任何业务守卫声明负责该私有前缀时，默认拒绝读取（返回 {@code false}）。
+     */
+    static boolean allowPrivateRead(List<StorageObjectAccessGuard> guards, String bucketName, String objectName) {
+        if (guards == null || guards.isEmpty() || objectName == null) {
+            return false;
+        }
+        for (StorageObjectAccessGuard guard : guards) {
+            if (guard != null && guard.supports(objectName)) {
+                return guard.canRead(bucketName, objectName);
+            }
+        }
+        return false;
     }
 }

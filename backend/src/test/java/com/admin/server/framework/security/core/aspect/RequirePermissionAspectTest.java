@@ -160,6 +160,46 @@ class RequirePermissionAspectTest {
         assertThrows(PermissionDeniedException.class, proxy::list);
     }
 
+    @Test
+    @DisplayName("同一主体同一权限 30 秒冷却内只记一次 +15 分，防止并发请求无权限页面误封正常用户")
+    @SuppressWarnings("unchecked")
+    void permissionDeniedCooldownPreventsBurstBlock() {
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> valueOps =
+                Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.setIfAbsent(Mockito.anyString(), Mockito.eq("1"),
+                Mockito.anyLong(), Mockito.eq(java.util.concurrent.TimeUnit.SECONDS)))
+                .thenReturn(true, false, false);
+
+        org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> provider =
+                Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(redis);
+
+        RequirePermissionAspect cooledAspect = new RequirePermissionAspect(permissionApi, antiBotRiskService, provider);
+        org.springframework.mock.web.MockHttpServletRequest req =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/system/config");
+        req.setRemoteAddr("10.0.0.15");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(req));
+
+        try {
+            when(annotation.type()).thenReturn(RequirePermission.Type.PERMISSION);
+            when(annotation.value()).thenReturn("system:config:list");
+            when(permissionApi.hasPermission("system:config:list")).thenReturn(false);
+
+            for (int i = 0; i < 3; i++) {
+                assertThrows(PermissionDeniedException.class, () -> cooledAspect.checkMethod(annotation));
+            }
+            verify(antiBotRiskService, Mockito.times(1)).addRisk(Mockito.any(), Mockito.eq(15),
+                    Mockito.eq("PERMISSION_DENIED"), Mockito.eq("BLOCKED"), Mockito.anyString(),
+                    Mockito.eq("GET"), Mockito.any(), Mockito.contains("system:config:list"));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
     private SampleController proxyOfSampleController() {
         AspectJProxyFactory factory = new AspectJProxyFactory(new SampleController());
         factory.addAspect(new RequirePermissionAspect(permissionApi, antiBotRiskService));

@@ -58,7 +58,12 @@ async function downloadAndOpen(file: FileRecord) {
   }
 }
 
-export async function previewFile(file: FileRecord) {
+export interface PreviewFileOptions {
+  /** 同列表下的文件集合，用于图片灯箱左右滑动切换多张图片 */
+  imageList?: FileRecord[]
+}
+
+export async function previewFile(file: FileRecord, options?: PreviewFileOptions) {
   if (!file.id && !file.url) {
     uni.showToast({ title: '文件信息无效', icon: 'none' })
     return
@@ -74,9 +79,14 @@ export async function previewFile(file: FileRecord) {
   }
 
   if (isImage(file)) {
-    const url = getStreamPreviewUrl(file)
-    if (!url) return
-    openLightbox({ urls: [url], current: url })
+    const currentUrl = getStreamPreviewUrl(file)
+    if (!currentUrl) return
+    const listUrls = (options?.imageList || [])
+      .filter((item) => isImage(item))
+      .map((item) => getStreamPreviewUrl(item))
+      .filter(Boolean)
+    const urls = listUrls.includes(currentUrl) ? listUrls : [currentUrl]
+    openLightbox({ urls, current: currentUrl })
     return
   }
 

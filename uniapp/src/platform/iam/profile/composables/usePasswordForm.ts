@@ -1,5 +1,5 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
-import { getConfig } from '@/shared/site/api'
+import { useAppStore } from '@/shared/site/app.store'
 import {
   getProfile, changePassword, sendProfilePasswordSmsCode, resetPasswordBySms,
   sendProfilePasswordEmailCode, resetPasswordByEmail,
@@ -8,6 +8,7 @@ import { sliderVerifyToRequest } from '@/platform/iam/shared/slider-captcha'
 import type { SliderVerifyPayload } from '@/platform/iam/shared/slider-captcha'
 import { logger } from '@/shared/utils/logger'
 import { encryptSm2 } from '@/shared/security/crypto'
+import { toastLocalError } from '@/shared/http/error'
 
 type SecurityMode = 'password' | 'sms' | 'email'
 
@@ -96,8 +97,10 @@ export function usePasswordForm() {
 
   async function loadContext() {
     try {
-      const [cfgRes, profileRes] = await Promise.all([getConfig(), getProfile()])
-      smsEnabled.value = cfgRes.data?.login?.smsEnabled !== false
+      // 复用 app store 的公开配置，避免个人中心重复请求 /auth/config
+      const appStore = useAppStore()
+      const [, profileRes] = await Promise.all([appStore.ensurePublicConfigLoaded(), getProfile()])
+      smsEnabled.value = appStore.publicConfig?.login?.smsEnabled !== false
       const profile = profileRes.data
       hasMobile.value = !!profile.mobile?.trim()
       hasEmail.value = !!profile.email?.trim()
@@ -205,6 +208,8 @@ export function usePasswordForm() {
       setTimeout(() => uni.navigateBack(), 500)
     } catch (e) {
       logger.error(e)
+      // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(e)
     } finally {
       saving.value = false
     }
@@ -282,6 +287,8 @@ export function usePasswordForm() {
       setTimeout(() => uni.navigateBack(), 500)
     } catch (e) {
       logger.error(e)
+      // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(e)
     } finally {
       saving.value = false
     }
@@ -309,6 +316,8 @@ export function usePasswordForm() {
       setTimeout(() => uni.navigateBack(), 500)
     } catch (e) {
       logger.error(e)
+      // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(e)
     } finally {
       saving.value = false
     }

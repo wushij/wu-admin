@@ -7,20 +7,34 @@
 
 set -e
 
+# 固定工作目录为项目根：Spring Boot 按 file:./config/ 加载外置配置，
+# 相对的是「进程工作目录」。脚本可能从任意目录被调用，这里先归位。
+cd "$(dirname "$0")/.."
+
 APP_NAME="wu-admin-backend"
 # 产物名由 backend/pom.xml 的 <finalName>${project.artifactId}</finalName> 决定，
 # 恒为 backend.jar，不随项目版本号变化，升级版本时无需修改此处。
 JAR_PATH="backend/target/backend.jar"
 LOG_DIR="data/logs"
 PID_FILE="data/backend.pid"
-
-# 1. 检查环境变量设置（生产环境安全最佳实践）
-export SPRING_MAIL_USERNAME="${SPRING_MAIL_USERNAME:-}"
-export SPRING_MAIL_PASSWORD="${SPRING_MAIL_PASSWORD:-}"
+CONFIG_FILE="config/application-prod.yml"
 
 echo "=========================================="
 echo "🚀 开始打包并部署 ${APP_NAME}..."
 echo "=========================================="
+
+# 1. 检查生产配置来源
+# 方式 A（推荐）：外置 config/application-prod.yml，直接写口令与密钥的值；
+# 方式 B：环境变量（WU_DB_PASSWORD / WU_REDIS_PASSWORD / WU_SECURITY_*）。
+# 两者都没提供时 Spring 会在启动阶段失败，这里提前给出比堆栈更明确的提示。
+if [ -f "${CONFIG_FILE}" ]; then
+  echo "✅ 已找到外置配置：$(pwd)/${CONFIG_FILE}"
+else
+  echo "⚠️ 未找到 $(pwd)/${CONFIG_FILE}"
+  echo "   将从环境变量读取口令与密钥；若环境变量也没有配置，启动会失败。"
+  echo "   可执行 scripts/init-prod-config.sh 生成。"
+fi
+echo "ℹ️ 进程工作目录：$(pwd)（Spring 只加载该目录下 config/ 中的配置）"
 
 mkdir -p ${LOG_DIR}
 

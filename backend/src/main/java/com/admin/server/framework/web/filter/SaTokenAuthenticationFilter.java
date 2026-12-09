@@ -3,6 +3,7 @@ package com.admin.server.framework.web.filter;
 import cn.dev33.satoken.stp.StpUtil;
 import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.framework.security.core.AuthTokenResolver;
+import com.admin.server.framework.security.core.HoneypotPaths;
 import com.admin.server.framework.security.core.SecurityPathRules;
 import com.admin.server.framework.web.core.ApiErrorResponseWriter;
 import com.admin.server.framework.config.DynamicConfigProvider;
@@ -54,6 +55,11 @@ public class SaTokenAuthenticationFilter extends OncePerRequestFilter {
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
         String path = SecurityPathRules.resolvePath(request);
         if (SecurityPathRules.isIgnored(path)) {
+            // /auth/info、/auth/ws-ticket、/auth/profile/** 位于 /auth/** 下但需登录态：
+            // 仍须执行账号级风控封禁校验，防止被封账号借助 IGNORED_PATHS 绕过拦截改密或拿 WS 票据。
+            if (SecurityPathRules.isAuthenticatedAuthPath(path) && rejectIfIgnoredPathAccountBlocked(request, response)) {
+                return;
+            }
             filterChain.doFilter(request, response);
             return;
         }
@@ -92,7 +98,9 @@ public class SaTokenAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
-        if (!loggedIn && !SecurityPathRules.isPermitAll(request.getMethod(), path)) {
+        // 仅在蜜罐开启时匿名放行诱饵路径；关闭态与普通未鉴权接口一致返回 401，消除状态码侧信道
+        boolean activeHoneypot = dynamicConfigProvider.isHoneypotEnabled() && HoneypotPaths.matches(path);
+        if (!loggedIn && !activeHoneypot && !SecurityPathRules.isPermitAll(request.getMethod(), path)) {
             errorResponseWriter.write(response, 401, "未登录或登录已过期");
             return;
         }
@@ -116,5 +124,32 @@ public class SaTokenAuthenticationFilter extends OncePerRequestFilter {
             log.warn("读取账号风控状态失败: userId={}, error={}", userId, e.getMessage());
             return false;
         }
+    }
+
+    private boolean rejectIfIgnoredPathAccountBlocked(HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        String token = AuthTokenResolver.resolve(request);
+        if (!StringUtils.hasText(token)) {
+            return false;
+        }
+        try {
+            Object loginId = StpUtil.getLoginIdByToken(token);
+            if (loginId == null) {
+                return false;
+            }
+            long userId = Long.parseLong(loginId.toString());
+            if (isAccountBlocked(request, userId)) {
+                try {
+                    StpUtil.logout(userId);
+                } catch (Exception ignored) {
+                    // 下线失败不影响拒绝本次请求
+                }
+                errorResponseWriter.write(response, 403, "账号因异常行为被临时限制，请稍后再试");
+                return true;
+            }
+        } catch (Exception e) {
+            log.debug("忽略路径账号风控检查跳过 [{}]: {}", request.getRequestURI(), e.getMessage());
+        }
+        return false;
     }
 }

@@ -144,7 +144,7 @@ public class DeptServiceImpl extends ServiceImpl<DeptMapper, DeptDO> implements 
 
     @Override
     public void delete(Long id) {
-        requireVisibleDept(id);
+        DeptDO dept = requireVisibleDept(id);
         long childCount = count(new LambdaQueryWrapper<DeptDO>().eq(DeptDO::getParentId, id));
         if (childCount > 0) {
             throw new BusinessException(ErrorCodeConstants.DEPT_HAS_CHILDREN);
@@ -153,6 +153,7 @@ public class DeptServiceImpl extends ServiceImpl<DeptMapper, DeptDO> implements 
         if (userCount > 0) {
             throw new BusinessException("部门下仍有 " + userCount + " 名用户，无法删除");
         }
+        OperLogContext.setAction("删除部门「" + OperLogContext.displayName(dept.getName(), id) + "」");
         removeById(id);
     }
 
@@ -252,6 +253,7 @@ public class DeptServiceImpl extends ServiceImpl<DeptMapper, DeptDO> implements 
         if (!dataScopeService.isDeptVisible(id)) {
             throw new BusinessException(403, "无权恢复该部门");
         }
+        OperLogContext.setAction("恢复部门「" + OperLogContext.displayName(deleted.getName(), id) + "」");
         if (baseMapper.restoreById(id) == 0) {
             throw new BusinessException(404, "回收站部门不存在");
         }
@@ -266,6 +268,7 @@ public class DeptServiceImpl extends ServiceImpl<DeptMapper, DeptDO> implements 
         if (!dataScopeService.isDeptVisible(id)) {
             throw new BusinessException(403, "无权删除该部门");
         }
+        OperLogContext.setAction("彻底删除部门「" + OperLogContext.displayName(deleted.getName(), id) + "」");
         if (baseMapper.deletePhysicalById(id) == 0) {
             throw new BusinessException(404, "回收站部门不存在");
         }

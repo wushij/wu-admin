@@ -24,4 +24,16 @@ public class SpringUtils implements ApplicationContextAware {
     public static <T> T getBean(@NonNull Class<T> clazz) {
         return applicationContext.getBean(clazz);
     }
+
+    public static boolean hasApplicationContext() {
+        return applicationContext != null;
+    }
+
+    public static boolean containsBean(@NonNull String name) {
+        return applicationContext != null && applicationContext.containsBean(name);
+    }
+
+    public static ApplicationContext getApplicationContext() {
+        return applicationContext;
+    }
 }

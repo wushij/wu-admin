@@ -34,4 +34,19 @@ public interface SecurityConfigPort {
     long getHoneypotBlockSeconds();
 
     int getHoneypotTarpitMs();
+
+    /** 404 路径扫描探测阈值（默认 15） */
+    default int getRiskPathScanThreshold() {
+        return 15;
+    }
+
+    /** 风控 IP/CIDR 白名单（逗号或换行分隔） */
+    default String getRiskIpWhitelist() {
+        return "";
+    }
+
+    /** 自定义拦截 UA 关键字（逗号或换行分隔） */
+    default String getRiskCustomUaKeywords() {
+        return "";
+    }
 }

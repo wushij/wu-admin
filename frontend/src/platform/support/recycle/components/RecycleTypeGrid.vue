@@ -133,5 +133,4 @@ defineEmits<{
 .accent-announce { --accent-soft: rgba(236, 72, 153, 0.12); --accent-ink: #ec4899; --accent-line: rgba(236, 72, 153, 0.24); }
 .accent-job { --accent-soft: rgba(20, 184, 166, 0.12); --accent-ink: #14b8a6; --accent-line: rgba(20, 184, 166, 0.24); }
 .accent-file { --accent-soft: rgba(124, 58, 237, 0.12); --accent-ink: #8b5cf6; --accent-line: rgba(124, 58, 237, 0.24); }
-.accent-gen { --accent-soft: rgba(59, 130, 246, 0.12); --accent-ink: #3b82f6; --accent-line: rgba(59, 130, 246, 0.24); }
 </style>

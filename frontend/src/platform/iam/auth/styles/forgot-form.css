@@ -1,0 +1,316 @@
+/**
+ * PC 端忘记密码页专属毛玻璃交互样式（公共底座见 @/platform/iam/auth/styles/auth-glass-form.css）
+ */
+
+.auth-glass-form {
+  padding: 32px 32px 26px;
+}
+
+.auth-form__head {
+  margin-bottom: 20px;
+}
+
+/* ── 三步胶囊步骤条（无外框，与移动端一致，含进度连线、进行中光晕与已完成勾形） ── */
+.forgot-stepper {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 0 6px;
+}
+
+.forgot-stepper__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  z-index: 1;
+}
+
+.forgot-stepper__item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: calc(50% + 19px);
+  width: calc(100% - 30px);
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background var(--duration-normal) var(--ease-out);
+  z-index: 0;
+}
+
+.forgot-stepper__item--done:not(:last-child)::after {
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.78), rgba(129, 140, 248, 0.72));
+}
+
+.forgot-stepper__dot {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.9);
+  background: rgba(15, 23, 42, 0.55);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  transition:
+    background var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
+    color var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.forgot-stepper__item--active .forgot-stepper__dot {
+  color: #4338ca;
+  background: var(--capsule-pearl-primary-bg);
+  border-color: rgba(199, 210, 254, 0.95);
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22), 0 4px 12px rgba(99, 102, 241, 0.35);
+  transform: scale(1.06);
+}
+
+.forgot-stepper__item--done .forgot-stepper__dot {
+  color: #ecfdf5;
+  background: rgba(16, 185, 129, 0.32);
+  border-color: rgba(52, 211, 153, 0.85);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.28);
+}
+
+.forgot-stepper__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(203, 213, 225, 0.88);
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.forgot-stepper__item--active .forgot-stepper__label {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.forgot-stepper__item--done .forgot-stepper__label {
+  color: rgba(167, 243, 208, 0.92);
+}
+
+/* ── 已校验账号与脱敏手机号徽章 ── */
+.forgot-account-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.forgot-account-badge__info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.forgot-account-badge__icon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.forgot-account-badge__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.forgot-account-badge__phone {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.forgot-account-badge__hint {
+  font-size: 12px;
+  color: rgba(186, 230, 253, 0.78);
+}
+
+.forgot-switch-btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(226, 232, 240, 0.9);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .forgot-switch-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+  }
+}
+
+/* ── 短信验证码行（与登录页冰蓝珠光胶囊按钮完全一致） ── */
+.sms-code-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+
+.sms-code-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.sms-send-btn {
+  --el-button-text-color: var(--capsule-pearl-ice-text);
+  --el-button-hover-text-color: var(--capsule-pearl-ice-text-hover);
+  flex-shrink: 0;
+  height: 46px !important;
+  min-width: 116px;
+  padding: 0 18px !important;
+  border: 1.5px solid var(--capsule-pearl-ice-border) !important;
+  border-radius: var(--radius-pill) !important;
+  background: var(--capsule-pearl-ice-bg) !important;
+  color: var(--capsule-pearl-ice-text) !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  box-shadow: var(--capsule-pearl-ice-shadow) !important;
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sms-send-btn:hover:not(:disabled) {
+    background: var(--capsule-pearl-ice-bg-hover) !important;
+    border-color: var(--capsule-pearl-ice-border-hover) !important;
+    color: var(--capsule-pearl-ice-text-hover) !important;
+    box-shadow: var(--capsule-pearl-ice-shadow-hover) !important;
+  }
+}
+
+.sms-send-btn:disabled {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: rgba(203, 213, 225, 0.6) !important;
+  box-shadow: none !important;
+}
+
+/* ── 密码规则轻提示条 ── */
+.pwd-rule-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  margin-top: -4px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.72);
+}
+
+.pwd-rule-tip__back {
+  color: rgba(186, 230, 253, 0.9) !important;
+  font-size: 12.5px !important;
+}
+
+.forgot-button-wrapper {
+  margin-top: 6px;
+  margin-bottom: 0;
+}
+
+.forgot-button-wrapper :deep(.el-form-item__content) {
+  justify-content: center;
+  width: 100%;
+}
+
+.forgot-footer {
+  text-align: center;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13.5px;
+  color: rgba(203, 213, 225, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.login-link {
+  color: rgba(226, 232, 240, 0.92) !important;
+  font-weight: 500;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .login-link:hover {
+    color: #ffffff !important;
+  }
+}
+
+/* ── 步骤切换丝滑过渡 ── */
+.forgot-step-enter-active,
+.forgot-step-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.forgot-step-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.forgot-step-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forgot-step-enter-active,
+  .forgot-step-leave-active {
+    transition: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .auth-glass-form {
+    padding: 24px 18px 22px;
+    border-radius: 22px;
+  }
+
+  .forgot-stepper {
+    padding: 0 4px;
+  }
+}

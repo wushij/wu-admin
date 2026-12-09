@@ -180,7 +180,7 @@
       <div class="attachment-list" v-if="attachments.length">
         <div class="attachment-item" v-for="attachment in attachments" :key="attachment.id">
           <FileTypeIcon :file-name="attachment.fileName" size="xs" />
-          <a :href="downloadAttachmentUrl(attachment.id)" target="_blank">{{ attachment.fileName }}</a>
+          <a href="#" @click.prevent="handleDownloadAttachment(attachment)">{{ attachment.fileName }}</a>
           <span class="attachment-meta">({{ attachment.uploaderName || '-' }}，{{ attachment.createTime }})</span>
         </div>
       </div>
@@ -237,7 +237,7 @@ const {
   handleCreate,
   handleDetail,
   handleUploadAttachment,
-  downloadAttachmentUrl,
+  handleDownloadAttachment,
   handleStatusCommand,
   handleDelete,
   submitForm,

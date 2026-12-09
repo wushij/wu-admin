@@ -6,8 +6,13 @@
  * - 防重放头：复用 crypto/security-config 工具函数手动补齐 X-Timestamp/X-Nonce/X-Client-Id/X-Signature
  */
 import service, { get, del, post } from '@/shared/http/request'
-import { generateNonce, getTimestamp, signHmacSm3 } from '@/shared/security/crypto'
-import { getClientId, getSecurityConfig, requestSessionSignKey } from '@/shared/security/security-config'
+import { encryptSm4, generateNonce, getTimestamp, signHmacSm3 } from '@/shared/security/crypto'
+import {
+  clearSignKeys,
+  getClientId,
+  getSecurityConfig,
+  requestSessionSignKey,
+} from '@/shared/security/security-config'
 import type { AiModelVO } from '@/platform/assistant/model/api'
 
 /** 对话附件展示元数据（与后端 AiChatAttachmentVO 对齐） */
@@ -189,27 +194,25 @@ export function deleteLastChatRound(conversationId: string) {
 }
 
 /**
- * SSE 流式对话（事件: delta/done/error）
- * 通过 AbortSignal 支持中途停止；abort 时静默返回，不触发 onError
+ * 组装流式对话请求头与请求体：
+ * - 开启 SM4 会话加密时对 JSON 请求体执行 SM4-GCM 加密，避免被服务端防降级策略拦截
+ * - 对实际发出的请求体（密文或明文）计算 HMAC-SM3 签名
  */
-export async function streamChat(
+async function buildStreamRequest(
   body: AiChatStreamBody,
-  callbacks: AiChatStreamCallbacks,
-  signal?: AbortSignal,
-): Promise<void> {
-  // 与 axios 拦截器一致：签名密钥未就绪时先初始化会话密钥
+): Promise<{ headers: Record<string, string>; payload: string }> {
   const current = getSecurityConfig()
   if (!current.sm3SignKey && !current.sm4Key) {
     try {
       await requestSessionSignKey(service)
     } catch {
-      /* 忽略：密钥服务不可用时按未开启签名处理 */
+      /* 忽略：密钥服务不可用时继续尝试发送 */
     }
   }
 
   const timestamp = getTimestamp()
   const nonce = generateNonce()
-  const bodyStr = JSON.stringify(body)
+  let payload = JSON.stringify(body)
   const headers: Record<string, string> = {
     'Content-Type': 'application/json;charset=UTF-8',
     'X-Timestamp': timestamp,
@@ -218,25 +221,72 @@ export async function streamChat(
   }
 
   const secConfig = getSecurityConfig()
-  const isSignEnabled = (secConfig.sm3SignEnabled || secConfig.sm2SignEnabled) && secConfig.sm3SignKey
+  if (secConfig.sm4Key && secConfig.sm4EncryptEnabled !== false) {
+    payload = encryptSm4(payload, secConfig.sm4Key)
+    headers['X-Encrypted'] = '1'
+    headers['X-Encrypted-Payload'] = 'SM4-GCM'
+  }
+
+  const isSignEnabled =
+    Boolean(secConfig.sm3SignKey) &&
+    (secConfig.sm3SignEnabled !== false || secConfig.sm2SignEnabled !== false)
   if (isSignEnabled) {
     // 签名串格式与后端 ApiSecurityFilter 严格对齐：METHOD\n路径\ntimestamp\nnonce\nbody
-    const signContent = `POST\n/ai/chat/stream\n${timestamp}\n${nonce}\n${bodyStr}`
+    const signContent = `POST\n/ai/chat/stream\n${timestamp}\n${nonce}\n${payload}`
     const signature = signHmacSm3(signContent, secConfig.sm3SignKey || '')
     if (signature) {
       headers['X-Signature'] = signature
     }
   }
 
-  let response: Response
-  try {
-    response = await fetch('/api/ai/chat/stream', {
+  return { headers, payload }
+}
+
+/** 判断 403 响应体是否因会话签名/加密密钥过期引起，用于触发无感续期重试 */
+function isStreamKeyExpiredMessage(text: string): boolean {
+  return (
+    text.includes('签名密钥') ||
+    text.includes('加密会话密钥') ||
+    text.includes('签名验证失败') ||
+    text.includes('X-Signature')
+  )
+}
+
+/**
+ * SSE 流式对话（事件: delta/done/error）
+ * 通过 AbortSignal 支持中途停止；abort 时静默返回，不触发 onError
+ */
+export async function streamChat(
+  body: AiChatStreamBody,
+  callbacks: AiChatStreamCallbacks,
+  signal?: AbortSignal,
+): Promise<void> {
+  const sendRequest = async () => {
+    const { headers, payload } = await buildStreamRequest(body)
+    return fetch('/api/ai/chat/stream', {
       method: 'POST',
       credentials: 'include',
       headers,
-      body: bodyStr,
+      body: payload,
       signal,
     })
+  }
+
+  let response: Response
+  try {
+    response = await sendRequest()
+    if (response.status === 403) {
+      const errText = await response.clone().text().catch(() => '')
+      if (isStreamKeyExpiredMessage(errText)) {
+        clearSignKeys()
+        try {
+          await requestSessionSignKey(service)
+          response = await sendRequest()
+        } catch {
+          /* 续期失败保留原始 403 响应交由下方统一提示 */
+        }
+      }
+    }
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') return
     callbacks.onError('网络异常，请检查网络连接')

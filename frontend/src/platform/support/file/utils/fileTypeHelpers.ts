@@ -29,12 +29,18 @@ export function isOffice(file: FileRecord | null | undefined) {
   return ['.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx'].includes(s)
 }
 
-export function isText(file: FileRecord | null | undefined) {
+/** Markdown 文件：预览时需要渲染成富文本，而不是展示原始源码 */
+export function isMarkdown(file: FileRecord | null | undefined) {
   if (!file) return false
+  const suffix = file.fileSuffix?.toLowerCase() || ''
+  return suffix === '.md' || suffix === '.markdown' || file.fileType === 'text/markdown'
+}
+
+export function isText(file: FileRecord | null | undefined) {  if (!file) return false
   const textTypes = ['text/', 'application/json', 'application/xml', 'application/javascript']
   const s = file.fileSuffix?.toLowerCase() || ''
   const textSuffixes = [
-    '.txt', '.md', '.json', '.xml', '.yaml', '.yml', '.ini', '.conf', '.cfg', '.properties',
+    '.txt', '.md', '.markdown', '.json', '.xml', '.yaml', '.yml', '.ini', '.conf', '.cfg', '.properties',
     '.js', '.ts', '.vue', '.jsx', '.tsx', '.css', '.scss', '.less', '.html', '.htm', '.java',
     '.py', '.go', '.rs', '.c', '.cpp', '.h', '.hpp', '.cs', '.php', '.rb', '.swift', '.kt',
     '.sql', '.sh', '.bat', '.ps1', '.log', '.csv',

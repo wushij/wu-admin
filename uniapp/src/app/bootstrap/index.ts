@@ -6,6 +6,7 @@ import { useUserStore } from '@/shared/session/user.store'
 import { ROUTES } from '@/shared/contracts/routes'
 import { registerAllModules } from './registry'
 import { registerSessionServiceEvents } from './session-services'
+import { requestRiskChallenge } from '../risk-challenge'
 
 /**
  * 组合根装配（由 main.ts 传入已创建的 SSR App 实例）：
@@ -23,6 +24,7 @@ export function bootstrapApp(app: VueApp) {
       useUserStore().logout()
       uni.reLaunch({ url: ROUTES.AUTH.LOGIN })
     },
+    onRiskChallenge: requestRiskChallenge,
   })
 
   registerAllModules()

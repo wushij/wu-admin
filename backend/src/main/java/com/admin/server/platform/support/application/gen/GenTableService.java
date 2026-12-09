@@ -1,7 +1,5 @@
 package com.admin.server.platform.support.application.gen;
 
-import com.admin.server.common.core.PageParam;
-import com.admin.server.common.core.PageResult;
 import com.admin.server.platform.support.infrastructure.persistence.po.DatabaseTableVO;
 import com.admin.server.platform.support.infrastructure.persistence.po.GenTableDO;
 import com.admin.server.platform.support.interfaces.vo.GenTableUpdateReqVO;
@@ -37,10 +35,4 @@ public interface GenTableService {
     List<String> removeGeneratedCode(Long tableId);
 
     void syncTable(Long tableId);
-
-    PageResult<GenTableDO> recyclePage(PageParam pageParam, String tableName);
-
-    void restore(Long id);
-
-    void deletePermanent(Long id);
 }

@@ -107,9 +107,9 @@
       <view class="gm-static-cell">
         <view class="gm-static-cell__top">
           <text class="gm-static-cell__label">口令哈希算法</text>
-          <StatusTag label="SM3-KDF（1 万轮）" effect="success" />
+          <StatusTag label="PBKDF2-HMAC-SM3（15 万轮）" effect="success" />
         </view>
-        <text class="gm-static-cell__hint">新口令用 SM3-KDF，存量登录静默升级</text>
+        <text class="gm-static-cell__hint">新口令用 PBKDF2-HMAC-SM3，存量登录静默升级</text>
       </view>
       <view class="gm-static-cell gm-static-cell--last">
         <view class="gm-static-cell__top">
@@ -254,13 +254,43 @@
           @update:model-value="securityDraft.riskExportThreshold = $event"
         />
       </FormCell>
+      <FormCell label="404 扫描阈值" :hint="inactive('60 秒内命中不同 404 路径数达到该值判定为目录扫描，默认 15', behaviorOff, BEHAVIOR_OFF_TEXT)">
+        <NumberStepper
+          :model-value="securityDraft.riskPathScanThreshold ?? 15"
+          :min="5"
+          :max="200"
+          :step="1"
+          :disabled="!canEdit || behaviorOff"
+          @update:model-value="securityDraft.riskPathScanThreshold = $event"
+        />
+      </FormCell>
+      <FormCell
+        v-model="securityDraft.riskIpWhitelist"
+        label="风控 IP 白名单"
+        editable
+        boxed
+        :maxlength="2000"
+        placeholder="如 10.0.0.0/8, 203.0.113.5"
+        :hint="inactive('逗号或换行分隔，支持单个 IP 与 CIDR 网段；命中白名单免受风控拦截与限流', riskOff, RISK_OFF_TEXT)"
+        :disabled="!canEdit || riskOff"
+      />
+      <FormCell
+        v-model="securityDraft.riskCustomUaKeywords"
+        label="自定义拦截 UA"
+        editable
+        boxed
+        :maxlength="2000"
+        placeholder="如 my-scraper, custom-bot"
+        :hint="inactive('逗号分隔，不区分大小写，叠加在内置扫描器 UA 库之上', riskOff, RISK_OFF_TEXT)"
+        :disabled="!canEdit || riskOff"
+      />
       <FormCell
         v-model="securityDraft.riskAlertWebhook"
         label="告警 Webhook"
         editable
         boxed
         placeholder="https://..."
-        :hint="inactive('封禁、挑战、警告事件会 POST 到该地址；留空表示不推送', riskOff, RISK_OFF_TEXT)"
+        :hint="inactive('达到警告、挑战或封禁档位时推送，自动适配钉钉/企微/飞书与通用 JSON；留空不推送', riskOff, RISK_OFF_TEXT)"
         :disabled="!canEdit || riskOff"
         last
       />
@@ -270,7 +300,7 @@
     <view class="form-panel form-panel--flat">
       <FormCell
         label="启用蜜罐"
-        hint="开启后 /api/system/internal/ 下的诱饵路径对匿名请求开放，命中即追加风险分并封禁来源 IP（记分与封禁依赖风控总开关）"
+        hint="开启后 /api/system/internal/ 及常见高危漏扫路径（/.env、/.git/config、/backup.sql、/druid 等）对匿名请求开放诱捕，命中即追加风险分并封禁来源（依赖风控总开关）"
         switch-cell
       >
         <switch

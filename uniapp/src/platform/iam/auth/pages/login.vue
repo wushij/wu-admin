@@ -64,12 +64,15 @@
           <AuthInput
             v-model="formData.username"
             icon="user"
+            name="username"
+            autocomplete="username"
             custom-class="auth-anim"
             placeholder="请输入用户名"
           />
           <AuthPasswordInput
-            :key="passwordFieldKey"
             v-model="formData.password"
+            name="password"
+            autocomplete="current-password"
             custom-class="auth-anim auth-anim--2"
             placeholder="请输入密码"
           />
@@ -243,7 +246,6 @@ const {
   sliderPurpose,
   captchaImg,
   formData,
-  passwordFieldKey,
   loading,
   loginSuccess,
   sendingSms,
@@ -272,7 +274,8 @@ onMounted(async () => {
   // #endif
 
   try {
-    await appStore.loadPublicConfig()
+    // App.vue onLaunch 已加载过时直接复用，避免重复请求 /auth/config
+    await appStore.ensurePublicConfigLoaded()
   } catch {
     /* 离线或后端未启动时使用默认文案 */
   }

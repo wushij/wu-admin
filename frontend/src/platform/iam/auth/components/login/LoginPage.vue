@@ -185,19 +185,16 @@
               />
             </el-form-item>
 
-            <el-form-item
-              v-if="loginMode === 'account' && (rememberMeEnabled || registerEnabled)"
-              class="form-item"
-            >
+            <el-form-item v-if="loginMode === 'account'" class="form-item">
               <div
                 class="login-options"
-                :class="{ 'login-options--register-only': !rememberMeEnabled && registerEnabled }"
+                :class="{ 'login-options--forgot-only': !rememberMeEnabled }"
               >
                 <el-checkbox v-if="rememberMeEnabled" v-model="formData.rememberMe" class="remember-checkbox">
                   记住我
                 </el-checkbox>
-                <el-link v-if="registerEnabled" type="primary" class="register-link" @click="goRegister">
-                  没有账号？立即注册
+                <el-link type="primary" class="forgot-link" @click="goForgotPassword">
+                  忘记密码？
                 </el-link>
               </div>
             </el-form-item>
@@ -215,6 +212,11 @@
               </div>
             </el-form-item>
           </el-form>
+
+          <div v-if="registerEnabled" class="login-footer">
+            <span>没有账号？</span>
+            <el-link type="primary" class="register-link" @click="goRegister">立即注册</el-link>
+          </div>
         </div>
       </div>
     </AuthSplitLayout>
@@ -267,6 +269,7 @@ const {
   handleLogin,
   onSliderSuccess,
   goRegister,
+  goForgotPassword,
 } = useLoginForm()
 defineExpose({ formRef })
 </script>

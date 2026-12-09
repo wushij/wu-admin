@@ -254,6 +254,7 @@ import { getRoleList } from '@/shared/iam/role/api'
 import { useModulePermission } from '@/shared/session/permission/useModulePermission'
 import { formatDateTime } from '@/shared/utils/format'
 import { encryptSm2 } from '@/shared/security/crypto'
+import { toastLocalError } from '@/shared/http/error'
 import { formatLoginLockRemain, buildUnlockLoginConfirm, canUnlockLoginLock, hasAccountLoginLock, hasIpLoginLock } from '@/platform/iam/user/utils/login-lock'
 import { showConfirm } from '@/shared/ui/feedback/composables/dialog'
 import type { UserVO } from '@/shared/iam/user/types'
@@ -343,6 +344,8 @@ async function onResetPassword() {
     uni.showToast({ title: '密码已重置', icon: 'success' })
   } catch (e) {
     console.error(e)
+    // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+    toastLocalError(e)
   }
 }
 

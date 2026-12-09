@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance } from 'element-plus'
 import { useUserStore } from '@/shared/session/user.store'
 import { useSiteStore } from '@/shared/site/site.store'
-import { getCaptcha, getConfig, sendSmsCode, sendEmailCode } from '@/platform/iam/auth/api'
+import { getCaptcha, sendSmsCode, sendEmailCode } from '@/platform/iam/auth/api'
 import type { LoginForm } from '@/shared/http/types'
 import { getErrorMessage, isErrorToastShown } from '@/shared/http/axiosError'
 import { isApiSuccessCode } from '@/shared/http/api-response'
@@ -14,8 +14,7 @@ import {
   loadLoginRemember,
   saveLoginRemember,
 } from '@/shared/security/loginRemember'
-import { getSecurityConfig } from '@/shared/security/security-config'
-import { encryptSm2 } from '@/shared/security/crypto'
+import { encryptPasswordForTransport } from '@/shared/security/password-crypto'
 
 type CaptchaMode = 'image' | 'slider'
 type LoginMode = 'account' | 'sms' | 'email'
@@ -144,8 +143,8 @@ export function useLoginForm() {
 
     formData.rememberMe = true
     loginMode.value = 'account'
+    // 只回填账号：口令不落本地存储，必须由用户每次输入
     if (saved.username) formData.username = saved.username
-    if (saved.password) formData.password = saved.password
   }
 
   function persistLoginRemember() {
@@ -161,14 +160,15 @@ export function useLoginForm() {
       mode: 'account',
       rememberMe: true,
       username: formData.username.trim(),
-      password: formData.password,
     })
   }
 
   async function loadConfig() {
     try {
-      const res = await getConfig()
-      const config = res.data
+      // 复用 site store 已加载的公开配置，避免登录页再发一次 /auth/config
+      const siteStore = useSiteStore()
+      await siteStore.ensureConfigLoaded()
+      const config = siteStore.publicConfig
       if (!config) return
 
       if (config.login) {
@@ -189,11 +189,6 @@ export function useLoginForm() {
         if (config.site.platformName) sitePlatformName.value = config.site.platformName
         if (config.site.platformSubtitle) sitePlatformSubtitle.value = config.site.platformSubtitle
         if (config.site.loginWelcome) siteLoginWelcome.value = config.site.loginWelcome
-        const siteStore = useSiteStore()
-        siteStore.siteConfig = {
-          ...siteStore.siteConfig,
-          ...config.site,
-        }
       }
     } catch (error) {
       console.error('加载配置失败', error)
@@ -409,14 +404,11 @@ export function useLoginForm() {
           rememberMe: formData.rememberMe,
         }
       } else {
-        const secConfig = getSecurityConfig()
-        const encryptedPassword = secConfig.sm2EncryptEnabled && secConfig.sm2PublicKey
-          ? encryptSm2(formData.password, secConfig.sm2PublicKey)
-          : formData.password
         loginData = {
           loginType: 'account',
           username: formData.username,
-          password: encryptedPassword,
+          // 统一走口令加密入口：启用加密却拿不到公钥或加密失败时直接中止，不回落明文
+          password: encryptPasswordForTransport(formData.password),
           rememberMe: formData.rememberMe,
         }
         if (captchaEnabled.value && captchaType.value === 'slider') {
@@ -490,6 +482,10 @@ export function useLoginForm() {
     router.push('/register')
   }
 
+  function goForgotPassword() {
+    router.push('/forgot-password')
+  }
+
   onMounted(async () => {
     await loadConfig()
     restoreLoginRemember()
@@ -547,5 +543,6 @@ export function useLoginForm() {
     handleLogin,
     onSliderSuccess,
     goRegister,
+    goForgotPassword,
   }
 }

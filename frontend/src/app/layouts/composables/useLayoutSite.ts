@@ -1,7 +1,14 @@
 import { ref } from 'vue'
-import { getConfig } from '@/shared/site/api'
+import { useSiteStore } from '@/shared/site/site.store'
 
+/**
+ * 布局壳站点文案。
+ *
+ * <p>统一消费 site store 已加载的公开配置，不再单独请求 /auth/config，
+ * 避免应用启动、路由守卫与布局初始化叠加成重复请求。</p>
+ */
 export function useLayoutSite() {
+  const siteStore = useSiteStore()
   const sitePlatformName = ref('Admin Platform')
   const sitePlatformSubtitle = ref('统一运维 · 高效管控')
   const siteCopyright = ref('')
@@ -11,15 +18,14 @@ export function useLayoutSite() {
 
   async function loadSiteConfig() {
     try {
-      const res = await getConfig()
-      if (res.data?.site) {
-        if (res.data.site.platformName) sitePlatformName.value = res.data.site.platformName
-        if (res.data.site.platformSubtitle) sitePlatformSubtitle.value = res.data.site.platformSubtitle
-        if (res.data.site.copyright !== undefined) siteCopyright.value = res.data.site.copyright
-        if (res.data.site.icpEnabled !== undefined) siteIcpEnabled.value = res.data.site.icpEnabled
-        if (res.data.site.icpNumber !== undefined) siteIcpNumber.value = res.data.site.icpNumber
-        if (res.data.site.icpUrl !== undefined) siteIcpUrl.value = res.data.site.icpUrl
-      }
+      await siteStore.ensureConfigLoaded()
+      const site = siteStore.siteConfig
+      if (site.platformName) sitePlatformName.value = site.platformName
+      if (site.platformSubtitle) sitePlatformSubtitle.value = site.platformSubtitle
+      if (site.copyright !== undefined) siteCopyright.value = site.copyright
+      if (site.icpEnabled !== undefined) siteIcpEnabled.value = site.icpEnabled
+      if (site.icpNumber !== undefined) siteIcpNumber.value = site.icpNumber
+      if (site.icpUrl) siteIcpUrl.value = site.icpUrl
     } catch {
       /* 使用默认值 */
     }

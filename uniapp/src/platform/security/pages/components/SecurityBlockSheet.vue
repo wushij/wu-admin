@@ -13,7 +13,7 @@
         class="block-form__input"
         :class="{ 'is-error': !!principalError }"
         :aria-invalid="principalError ? 'true' : undefined"
-        placeholder="用户 ID 或 IP，例如 user:12 / 1.2.3.100"
+        placeholder="IP 地址、用户名或 user:ID（如 zhangsan）"
         @input="onPrincipalInput"
       />
       <view v-if="principalError" class="block-form__error">

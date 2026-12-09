@@ -19,6 +19,7 @@
       />
     </view>
     <input
+      ref="inputCompRef"
       :value="modelValue"
       class="auth-input-field__control"
       :class="{ 'auth-input-field__control--masked': useMask && !visible && !!modelValue }"
@@ -27,7 +28,6 @@
       :placeholder="placeholder"
       placeholder-style="color: rgba(148, 163, 184, 0.74)"
       :maxlength="maxlength"
-      autocomplete="new-password"
       @input="onInput"
       @focus="onFocus"
       @blur="onBlur"
@@ -43,14 +43,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import IconFont from '@/shared/ui/icons/IconFont.vue'
 import PasswordEyeIcon from '@/shared/ui/forms/PasswordEyeIcon.vue'
 import type { IconName } from '@/shared/ui/icons/iconfont'
 
 export type AuthInputIcon = IconName | 'key'
 
-const isH5 = import.meta.env.UNI_PLATFORM === 'h5'
+let isH5 = false
+// #ifdef H5
+isH5 = true
+// #endif
 
 const props = withDefaults(
   defineProps<{
@@ -61,6 +64,8 @@ const props = withDefaults(
     showToggle?: boolean
     type?: 'text' | 'number' | 'digit'
     maxlength?: number
+    name?: string
+    autocomplete?: string
     customClass?: string
     iconSize?: number
     toggleSize?: number
@@ -73,6 +78,8 @@ const props = withDefaults(
     showToggle: true,
     type: 'text',
     maxlength: 50,
+    name: '',
+    autocomplete: '',
     customClass: '',
     iconSize: 34,
     toggleSize: 36,
@@ -86,23 +93,116 @@ const emit = defineEmits<{
 
 const visible = ref(false)
 const focused = ref(false)
+const inputCompRef = ref<{ $el?: HTMLElement } | HTMLElement | null>(null)
 
 const resolvedIconColor = computed(() => {
   if (props.iconColor) return props.iconColor
   return focused.value ? '#f8fafc' : 'rgba(226, 232, 240, 0.85)'
 })
 
-const useMask = computed(() => props.password && isH5 && !visible.value && !!props.modelValue)
+// H5 端密码隐藏态始终开启原生 password 掩码，使浏览器密码管理器识别为 <input type="password"> 并支持快捷填充；
+// 小程序/App 端维持「非空才启掩码」以规避原生预填与 modelValue 不同步问题。
+const useMask = computed(() => false)
 const useNativePassword = computed(
-  () => props.password && !isH5 && !!props.modelValue && !visible.value,
+  () => props.password && !visible.value && (isH5 || !!props.modelValue),
 )
 
 const resolvedInputType = computed(() => {
   if (!props.password) return props.type
-  if (isH5) return 'text'
-  // 小程序/App：始终 type=text，仅用 password 属性掩码，避免预填/输入不同步
   return 'text'
 })
+
+// #ifdef H5
+let boundNativeInput: HTMLInputElement | null = null
+let autofillCheckTimer: ReturnType<typeof setTimeout> | null = null
+
+function resolveH5NativeInput(): HTMLInputElement | null {
+  const host = inputCompRef.value
+  if (!host) return null
+  const el = host instanceof HTMLElement ? host : host.$el
+  if (!el) return null
+  return el instanceof HTMLInputElement ? el : el.querySelector('input')
+}
+
+function handleNativeChange() {
+  if (!boundNativeInput) return
+  const val = boundNativeInput.value
+  if (val !== props.modelValue) {
+    emit('update:modelValue', val)
+  }
+}
+
+function handleNativeAnimationStart(e: AnimationEvent) {
+  if (!boundNativeInput || !e.animationName.startsWith('auth-autofill-on')) return
+  const syncValue = () => {
+    if (!boundNativeInput) return
+    const val = boundNativeInput.value
+    if (val && val !== props.modelValue) {
+      emit('update:modelValue', val)
+    }
+  }
+  syncValue()
+  setTimeout(syncValue, 50)
+}
+
+function syncH5NativeInputAttrs() {
+  if (!isH5) return
+  const nativeInput = resolveH5NativeInput()
+  if (!nativeInput) return
+
+  const resolvedAutocomplete = props.autocomplete || (props.password ? 'new-password' : 'off')
+  nativeInput.setAttribute('autocomplete', resolvedAutocomplete)
+  if (props.name) {
+    nativeInput.setAttribute('name', props.name)
+  } else {
+    nativeInput.removeAttribute('name')
+  }
+
+  if (boundNativeInput !== nativeInput) {
+    if (boundNativeInput) {
+      boundNativeInput.removeEventListener('change', handleNativeChange)
+      boundNativeInput.removeEventListener('animationstart', handleNativeAnimationStart)
+    }
+    boundNativeInput = nativeInput
+    boundNativeInput.addEventListener('change', handleNativeChange)
+    boundNativeInput.addEventListener('animationstart', handleNativeAnimationStart)
+  }
+}
+
+onMounted(() => {
+  void nextTick(() => {
+    syncH5NativeInputAttrs()
+    // 兼容部分浏览器/异步组件挂载延迟及初始渲染静默自动填充场景
+    autofillCheckTimer = setTimeout(() => {
+      autofillCheckTimer = null
+      syncH5NativeInputAttrs()
+      const nativeInput = resolveH5NativeInput()
+      if (nativeInput && nativeInput.value && nativeInput.value !== props.modelValue) {
+        emit('update:modelValue', nativeInput.value)
+      }
+    }, 150)
+  })
+})
+
+watch(
+  () => [props.name, props.autocomplete, props.password, visible.value],
+  () => {
+    void nextTick(syncH5NativeInputAttrs)
+  },
+)
+
+onUnmounted(() => {
+  if (autofillCheckTimer) {
+    clearTimeout(autofillCheckTimer)
+    autofillCheckTimer = null
+  }
+  if (boundNativeInput) {
+    boundNativeInput.removeEventListener('change', handleNativeChange)
+    boundNativeInput.removeEventListener('animationstart', handleNativeAnimationStart)
+    boundNativeInput = null
+  }
+})
+// #endif
 
 function toggleVisible() {
   visible.value = !visible.value
@@ -118,11 +218,21 @@ function onInput(e: { detail: { value: string } }) {
 
 function onFocus() {
   focused.value = true
+  // #ifdef H5
+  syncH5NativeInputAttrs()
+  // #endif
 }
 
 function onBlur(e: { detail: { value: string } }) {
   focused.value = false
-  if (isH5 || !props.password) return
+  if (isH5) {
+    const val = readInputValue(e)
+    if (val && val !== props.modelValue) {
+      emit('update:modelValue', val)
+    }
+    return
+  }
+  if (!props.password) return
   const value = readInputValue(e)
   // 预填密码时 native 可能返回空，勿覆盖已有 modelValue
   if (!value && props.modelValue) return
@@ -232,6 +342,24 @@ function onBlur(e: { detail: { value: string } }) {
 }
 
 /* #ifdef H5 */
+@keyframes auth-autofill-on {
+  from {
+    opacity: 0.999;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 浏览器自动填充预览或静默填充时 UniApp 内部 state 可能未更新，直接隐藏假 placeholder 防止文字重叠 */
+.auth-input-field__control :deep(.uni-input-wrapper:has(input:-webkit-autofill) .uni-input-placeholder),
+.auth-input-field__control :deep(.uni-input-wrapper:has(input:autofill) .uni-input-placeholder),
+.auth-input-field__control :deep(.uni-input-wrapper:has(.uni-input-input:-webkit-autofill) .uni-input-placeholder),
+.auth-input-field__control :deep(.uni-input-wrapper:has(.uni-input-input:autofill) .uni-input-placeholder) {
+  display: none !important;
+  opacity: 0 !important;
+}
+
 .auth-input-field__control :deep(input:-webkit-autofill),
 .auth-input-field__control :deep(input:-webkit-autofill:hover),
 .auth-input-field__control :deep(input:-webkit-autofill:focus),
@@ -241,6 +369,8 @@ function onBlur(e: { detail: { value: string } }) {
 .auth-input-field__control:-webkit-autofill,
 .auth-input-field__control:-webkit-autofill:hover,
 .auth-input-field__control:-webkit-autofill:focus {
+  animation-name: auth-autofill-on;
+  animation-duration: 0.01s;
   -webkit-text-fill-color: #f8fafc !important;
   caret-color: #f8fafc !important;
   -webkit-box-shadow: 0 0 0 1000px transparent inset !important;

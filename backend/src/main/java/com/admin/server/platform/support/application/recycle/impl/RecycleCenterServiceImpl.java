@@ -39,9 +39,7 @@ public class RecycleCenterServiceImpl implements RecycleCenterService {
         vo.setDictData(recycleCenterMapper.countDeletedDictData());
         vo.setAnnounce(recycleCenterMapper.countDeletedAnnounces());
         vo.setJob(recycleCenterMapper.countDeletedJobs());
-        vo.setJobLog(recycleCenterMapper.countDeletedJobLogs());
         vo.setFile(recycleCenterMapper.countDeletedFiles());
-        vo.setGen(recycleCenterMapper.countDeletedGenTables());
 
         // 业务表由各模块贡献，底座不硬编码
         Map<String, Long> contributed = contributors == null ? Map.of()
@@ -54,8 +52,7 @@ public class RecycleCenterServiceImpl implements RecycleCenterService {
 
         vo.setTotal(vo.getUser() + vo.getRole() + vo.getMenu() + vo.getDept()
                 + vo.getPost() + vo.getTicket() + vo.getApproval() + vo.getDict()
-                + vo.getDictData() + vo.getAnnounce() + vo.getJob() + vo.getJobLog()
-                + vo.getFile() + vo.getGen());
+                + vo.getDictData() + vo.getAnnounce() + vo.getJob() + vo.getFile());
         return vo;
     }
 }

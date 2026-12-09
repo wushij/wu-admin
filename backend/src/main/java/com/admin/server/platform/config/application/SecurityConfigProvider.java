@@ -90,4 +90,19 @@ public class SecurityConfigProvider implements SecurityConfigPort {
     public int getHoneypotTarpitMs() {
         return systemConfigHelper.getHoneypotTarpitMs();
     }
+
+    @Override
+    public int getRiskPathScanThreshold() {
+        return systemConfigHelper.getRiskPathScanThreshold();
+    }
+
+    @Override
+    public String getRiskIpWhitelist() {
+        return systemConfigHelper.getRiskIpWhitelist();
+    }
+
+    @Override
+    public String getRiskCustomUaKeywords() {
+        return systemConfigHelper.getRiskCustomUaKeywords();
+    }
 }

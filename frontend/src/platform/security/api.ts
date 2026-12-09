@@ -5,6 +5,10 @@ export interface SecurityEventVO {
   id: number
   eventType: string
   principal: string
+  /** 登录账号（主体为 user 时后端回填） */
+  username?: string | null
+  /** 用户昵称（主体为 user 时后端回填） */
+  nickname?: string | null
   ipaddr: string
   requestUri: string
   requestMethod: string
@@ -71,6 +75,10 @@ export interface SecurityStatsVO {
   todayHoneypot: number
   /** 今日越权探测次数 */
   todayPermissionDenied: number
+  /** 今日触发应用层限流次数 */
+  todayRateLimit?: number
+  /** 今日 404 路径扫描次数 */
+  todayPathScan?: number
   activeBlockedCount: number
   /** 当前存在风险分的主体总数 */
   activeRiskCount: number
@@ -78,6 +86,8 @@ export interface SecurityStatsVO {
   riskLevelDistribution: Record<string, number>
   /** 风险分最高的主体 */
   topRiskSubjects: RiskSubjectVO[]
+  /** 后端当前生效的最高档封禁阈值（用于进度条动态分母） */
+  riskBanScore?: number
 }
 
 /**
@@ -155,4 +165,11 @@ export function deleteSecurityEvent(id: number) {
  */
 export function clearSecurityEvents() {
   return del<boolean>('/system/security/events/clear')
+}
+
+/**
+ * 测试安全告警 Webhook 连通性（同步检测域名 SSRF 防护与推送响应）
+ */
+export function testRiskAlertWebhook(webhookUrl?: string) {
+  return post<boolean>('/system/security/test-webhook', { webhookUrl: webhookUrl || '' })
 }

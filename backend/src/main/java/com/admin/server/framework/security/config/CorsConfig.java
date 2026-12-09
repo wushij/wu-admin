@@ -19,7 +19,8 @@ import java.util.List;
 @Configuration
 public class CorsConfig {
 
-    @Value("${app.cors.allowed-origins:*}")
+    /** 安全默认空串：未显式配置允许来源时不允许任意跨站凭证请求 */
+    @Value("${app.cors.allowed-origins:}")
     private String corsAllowedOrigins;
 
     @Bean
@@ -30,11 +31,13 @@ public class CorsConfig {
                 .filter(s -> !s.isEmpty())
                 .toList();
         configuration.setAllowedOriginPatterns(origins);
-        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("*"));
         configuration.setExposedHeaders(Arrays.asList(
                 "X-Encrypted", "X-Encrypted-Payload", "X-Signature", "X-Timestamp", "X-Nonce",
-                "x-encrypted", "x-encrypted-payload", "x-signature", "x-timestamp", "x-nonce"));
+                "X-Sm2-Key-Expired", "X-Sm2-Key-Version", "X-Risk-Challenge",
+                "x-encrypted", "x-encrypted-payload", "x-signature", "x-timestamp", "x-nonce",
+                "x-sm2-key-expired", "x-sm2-key-version", "x-risk-challenge"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

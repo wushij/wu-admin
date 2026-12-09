@@ -101,6 +101,7 @@ public class PostController {
     }
 
     @PutMapping("/restore")
+    @Log(title = "岗位管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复岗位")
     @RequirePermission(value = "system:post:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
     public CommonResult<Boolean> restore(@RequestParam Long id) {
@@ -109,6 +110,7 @@ public class PostController {
     }
 
     @DeleteMapping("/delete-permanent")
+    @Log(title = "岗位管理", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除岗位")
     @RequirePermission(value = "system:post:delete", type = RequirePermission.Type.RECYCLE_DELETE)
     public CommonResult<Boolean> deletePermanent(@RequestParam Long id) {

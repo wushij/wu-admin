@@ -356,7 +356,15 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFileDO> im
         if (!StringUtils.hasText(clean)) {
             throw new BusinessException(400, "存储路径不能为空");
         }
-        return clean.endsWith("/") ? clean.substring(0, clean.length() - 1) : clean;
+        String normalized = clean.endsWith("/") ? clean.substring(0, clean.length() - 1) : clean;
+        String normalizedLower = normalized.toLowerCase(Locale.ROOT);
+        if (!"files".equals(normalizedLower) && !normalizedLower.startsWith("files/")) {
+            throw new BusinessException(400, "自定义上传路径必须位于 files/ 目录下");
+        }
+        if ("files/chat".equals(normalizedLower) || normalizedLower.startsWith("files/chat/")) {
+            throw new BusinessException(400, "不允许上传到聊天专用目录");
+        }
+        return normalized;
     }
 
     private String normalizeSuffix(String suffix) {
@@ -490,27 +498,20 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFileDO> im
         return readStoredBytes(record);
     }
 
-    /** 按存储类型读取对象字节（本地直读、对象存储回源），不含任何可见性校验 */
+    /**
+     * 按存储路由读取对象字节，不含任何可见性校验。
+     *
+     * <p>必须统一走 {@link com.admin.server.framework.storage.RoutingFileStorageService}：
+     * 文件落盘加密后，本地磁盘上保存的是 {@code WUADMENC} 密文，直接
+     * {@code Files.readAllBytes} 会把密文当成正文返回（文件预览显示乱码、知识库解析失效）。
+     * 路由层会按存储类型选择已装配的 SM4 解密装饰器，明文/密文文件都能正确读出。</p>
+     */
     private byte[] readStoredBytes(SysFileDO record) {
-        String storageType = record.getStorageType();
-        if ("local".equalsIgnoreCase(storageType) || !StringUtils.hasText(storageType)) {
-            try {
-                Path path = localFileStorage.resolvePath(record.getFilePath());
-                if (Files.isRegularFile(path)) {
-                    return Files.readAllBytes(path);
-                }
-            } catch (Exception ignored) {
-            }
-        }
         byte[] bytes = routingFileStorageService.getFileBytes(record.getBucketName(), record.getFilePath());
-        if (bytes != null && bytes.length > 0) {
-            return bytes;
-        }
-        try {
-            return localFileStorage.readBytes(record.getFilePath());
-        } catch (IOException e) {
+        if (bytes == null) {
             throw new BusinessException(404, "读取文件字节失败");
         }
+        return bytes;
     }
 
     @Override
@@ -519,17 +520,8 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFileDO> im
         if (record == null) {
             throw new BusinessException(404, "文件不存在");
         }
-        String storageType = record.getStorageType();
-        if ("local".equalsIgnoreCase(storageType) || !StringUtils.hasText(storageType)) {
-            try {
-                Path path = localFileStorage.resolvePath(record.getFilePath());
-                if (Files.isRegularFile(path)) {
-                    return new FileSystemResource(Objects.requireNonNull(path.toAbsolutePath(), "file path"));
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
+        // 不能直接返回 FileSystemResource：落盘加密后本地文件是密文，下载/预览会拿到 WUADMENC 头。
+        // 统一从存储路由取已解密的流，保证明文文件与加密文件行为一致。
         InputStream in = routingFileStorageService.getFile(record.getBucketName(), record.getFilePath());
         if (in == null) {
             throw new BusinessException(404, "存储源文件不存在或已损坏");
@@ -668,9 +660,11 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFileDO> im
                 }
             }
         } catch (Exception e) {
-            log.warn("回收站文件物理删除失败: id={}, bucket={}, path={}, reason={}",
-                    id, record.getBucketName(), record.getFilePath(), e.getMessage());
-            throw new BusinessException(500, "物理文件删除失败，文件记录已保留，请稍后重试");
+            // 物理文件可能已不存在、历史存储配置已切换或存储服务暂不可用。
+            // 「彻底清除」以清理数据记录为目标，物理删除失败不能把记录永久卡在回收站，
+            // 否则用户反复重试也无法删除；失败详情保留在日志中供运维清理孤儿文件。
+            log.warn("回收站文件物理删除未成功，继续清除记录: id={}, storageType={}, bucket={}, path={}, reason={}",
+                    id, record.getStorageType(), record.getBucketName(), record.getFilePath(), e.getMessage());
         }
         int rows = baseMapper.deletePhysicalById(id);
         if (rows == 0) {

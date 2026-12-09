@@ -22,7 +22,6 @@
         <el-button :icon="Refresh" @click="$emit('reset')">重置</el-button>
       </el-form-item>
     </el-form>
-    <p class="dict-hint">保存后已自动同步本地缓存，其他已打开页面请刷新。</p>
   </el-card>
 </template>
 
@@ -34,16 +33,3 @@ import { DICT_TYPE } from '@/platform/iam/dict/constants/dict'
 defineProps<{ queryParams: DictTypePageQuery }>()
 defineEmits<{ query: []; reset: [] }>()
 </script>
-
-<style scoped lang="scss">
-.dict-hint {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  code {
-    padding: 0 4px;
-    background: var(--el-fill-color-light);
-    border-radius: 4px;
-  }
-}
-</style>

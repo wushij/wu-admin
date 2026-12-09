@@ -1,6 +1,6 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { getProfile, updateProfile, uploadAvatar } from '@/shared/iam/profile/api'
-import { getConfig } from '@/shared/site/api'
+import { useAppStore } from '@/shared/site/app.store'
 import { fileDisplayUrl } from '@/shared/http/file-url'
 import { logger } from '@/shared/utils/logger'
 import { useUserStore } from '@/shared/session/user.store'
@@ -47,8 +47,10 @@ export function useProfileForm() {
       loading.value = true
     }
     try {
-      const [cfgRes, profileRes] = await Promise.all([getConfig(), getProfile()])
-      smsEnabled.value = cfgRes.data?.login?.smsEnabled === true
+      // 复用 app store 的公开配置，避免个人中心重复请求 /auth/config
+      const appStore = useAppStore()
+      const [, profileRes] = await Promise.all([appStore.ensurePublicConfigLoaded(), getProfile()])
+      smsEnabled.value = appStore.publicConfig?.login?.smsEnabled === true
       const data = profileRes.data
       form.userId = data.userId
       if (isFirstLoad) {

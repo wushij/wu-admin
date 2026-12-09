@@ -10,7 +10,12 @@
       @keyup.enter="$emit('enter')"
     >
       <template #prefix>
-        <el-icon class="input-icon"><Key /></el-icon>
+        <el-icon class="input-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" />
+            <path d="M9.2 12.2l2 2 3.8-4" />
+          </svg>
+        </el-icon>
       </template>
     </el-input>
     <button
@@ -40,7 +45,7 @@
 </template>
 
 <script setup lang="ts">
-import { Key, RefreshRight } from '@element-plus/icons-vue'
+import { RefreshRight } from '@element-plus/icons-vue'
 
 defineProps<{
   modelValue: string

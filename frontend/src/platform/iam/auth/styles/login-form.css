@@ -112,10 +112,12 @@
   padding: 0 4px;
 }
 
+.login-options--forgot-only,
 .login-options--register-only {
   justify-content: flex-end;
 }
 
+.forgot-link,
 .register-link {
   color: rgba(226, 232, 240, 0.88) !important;
   font-size: 13.5px !important;
@@ -124,9 +126,23 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .forgot-link:hover,
   .register-link:hover {
     color: #ffffff !important;
   }
+}
+
+.login-footer {
+  text-align: center;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13.5px;
+  color: rgba(203, 213, 225, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .form-container :deep(.el-form-item.login-button-wrapper) {

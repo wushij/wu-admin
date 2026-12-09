@@ -12,7 +12,7 @@
             :total="eventTotal"
             @query="handleQuery"
             @reset="resetQuery"
-            @reload="loadEventData"
+            @reload="refreshEventsView"
             @clear-all="handleClearEvents"
             @filter-by-ip="filterByIp"
             @detail="showDetail"
@@ -27,9 +27,10 @@
             :risk-list="riskList"
             :loading="riskLoading"
             :total="riskTotal"
+            :ban-score="stats.riskBanScore || 120"
             @query="handleRiskQuery"
             @reset="resetRiskQuery"
-            @reload="loadRiskData"
+            @reload="refreshRiskView"
             @manual-block="openManualBlockDialog"
             @show-events="showSubjectEvents"
             @unblock="handleUnblock"
@@ -79,8 +80,8 @@ const {
   activeEvent,
   blockDialogVisible,
   blockForm,
-  loadEventData,
-  loadRiskData,
+  refreshEventsView,
+  refreshRiskView,
   handleRiskQuery,
   resetRiskQuery,
   showSubjectEvents,

@@ -82,7 +82,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { getMyLoginLogs } from '@/platform/iam/profile/api'
-import { getConfig } from '@/shared/site/api'
+import { useSiteStore } from '@/shared/site/site.store'
 import SliderCaptcha from '../../auth/components/captcha/SliderCaptcha.vue'
 import type { FormInstance } from 'element-plus'
 import type { ProfileLoginLogItem } from '@/platform/iam/profile/types'
@@ -183,9 +183,10 @@ async function loadLoginLogs() {
 }
 
 async function loadSmsConfig() {
+  const siteStore = useSiteStore()
   try {
-    const res = await getConfig()
-    smsEnabled.value = res.data?.login?.smsEnabled === true
+    await siteStore.ensureConfigLoaded()
+    smsEnabled.value = siteStore.publicConfig?.login?.smsEnabled === true
   } catch { smsEnabled.value = false }
 }
 

@@ -79,11 +79,10 @@ public class LogAnchorServiceImpl implements LogAnchorService {
             long logCount = span.count();
 
             String anchorNo = UUID.randomUUID().toString().replace("-", "");
-            int keyVersion = securityCryptoProperties.getSm2().getKeyVersion();
-            String privateKey = securityCryptoProperties.getActiveSm2PrivateKey();
-            if (!StringUtils.hasText(privateKey)) {
-                throw new IllegalStateException("服务端未配置 SM2 私钥，无法生成链锚签章");
-            }
+            // 签名走专用私钥（未配置专用私钥时才沿用解密私钥），不与信封解密共用一把
+            SecurityCryptoProperties.Sm2SigningKey signingKey = securityCryptoProperties.resolveSm2SigningKey();
+            String privateKey = signingKey.privateKeyHex();
+            int keyVersion = signingKey.keyVersion();
 
             String signContent = buildSignContent(anchorNo, first.getId(), last.getId(),
                     first.getPrevHash(), last.getCurrHash(), logCount);
@@ -150,15 +149,16 @@ public class LogAnchorServiceImpl implements LogAnchorService {
         if (anchor == null || !StringUtils.hasText(anchor.getSm2Signature())) {
             return false;
         }
-        String publicKey = resolvePublicKey(anchor.getSm2KeyVersion());
-        if (!StringUtils.hasText(publicKey)) {
-            return false;
-        }
         String signContent = buildSignContent(anchor.getAnchorNo(), anchor.getStartLogId(),
                 anchor.getEndLogId(), anchor.getStartHash(), anchor.getEndHash(),
                 anchor.getLogCount() == null ? 0L : anchor.getLogCount().longValue());
-        return Sm2Util.verifyHex(publicKey, signContent.getBytes(StandardCharsets.UTF_8),
-                anchor.getSm2Signature());
+        byte[] contentBytes = signContent.getBytes(StandardCharsets.UTF_8);
+        for (String publicKey : resolvePublicKeys(anchor.getSm2KeyVersion())) {
+            if (StringUtils.hasText(publicKey) && Sm2Util.verifyHex(publicKey, contentBytes, anchor.getSm2Signature())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -223,15 +223,13 @@ public class LogAnchorServiceImpl implements LogAnchorService {
     /**
      * 校验区间内哈希链：
      * <ol>
-     *   <li>跳过 {@code curr_hash} 为空或重算不通过的历史日志（算法修复前的脏数据）；</li>
-     *   <li>第一条可校验日志的 prevHash 必须等于链锚记录的 startHash；</li>
-     *   <li>可校验日志条数必须等于链锚记录的 logCount；</li>
-     *   <li>末条可校验日志的 currHash 必须等于链锚记录的 endHash。</li>
+     *   <li>首条可校验日志的 {@code prevHash} 必须等于链锚记录的 {@code startHash}；</li>
+     *   <li>区间内任意相邻记录必须严格满足 {@code current.prevHash == previous.currHash}
+     *       （即使遇到算法修复前的历史脏数据，其写入时形成的指针链仍连续，严禁跳过连续性检查，
+     *       防止攻击者单行篡改并重算该行 {@code currHash} 绕过校验）；</li>
+     *   <li>可校验日志条数必须等于链锚记录的 {@code logCount}；</li>
+     *   <li>末条可校验日志的 {@code currHash} 必须等于链锚记录的 {@code endHash}。</li>
      * </ol>
-     *
-     * <p>安全性由 SM2 签名锁定的「首尾哈希 + 条数」保证：攻击者篡改任一条正常日志，
-     * 要么它变成不可校验（条数减少），要么重算整条链后 endHash 变化与签名不符。
-     * 相邻连续性不再单独检查，因为跳过历史脏数据后无法区分「脏数据」与「被删日志」。</p>
      */
     private boolean verifyChain(OperLogAnchorDO anchor) {
         if (anchor.getStartLogId() == null || anchor.getEndLogId() == null) {
@@ -239,6 +237,7 @@ public class LogAnchorServiceImpl implements LogAnchorService {
         }
         long cursor = anchor.getStartLogId();
         OperLogDO lastVerified = null;
+        String expectedPrevHash = null;
         long verifiedCount = 0;
         while (cursor <= anchor.getEndLogId()) {
             List<OperLogDO> batch = operLogMapper.selectList(new LambdaQueryWrapper<OperLogDO>()
@@ -251,15 +250,26 @@ public class LogAnchorServiceImpl implements LogAnchorService {
                 break;
             }
             for (OperLogDO current : batch) {
-                if (!logIntegrityService.verify(current)) {
+                if (expectedPrevHash == null) {
+                    if (!logIntegrityService.verify(current)) {
+                        continue;
+                    }
+                    if (!Objects.equals(nullSafe(anchor.getStartHash()), nullSafe(current.getPrevHash()))) {
+                        return false;
+                    }
+                    expectedPrevHash = nullSafe(current.getCurrHash());
+                    lastVerified = current;
+                    verifiedCount++;
                     continue;
                 }
-                if (verifiedCount == 0
-                        && !Objects.equals(nullSafe(anchor.getStartHash()), nullSafe(current.getPrevHash()))) {
+                if (!Objects.equals(expectedPrevHash, nullSafe(current.getPrevHash()))) {
                     return false;
                 }
-                lastVerified = current;
-                verifiedCount++;
+                expectedPrevHash = nullSafe(current.getCurrHash());
+                if (logIntegrityService.verify(current)) {
+                    lastVerified = current;
+                    verifiedCount++;
+                }
             }
             cursor = batch.get(batch.size() - 1).getId() + 1;
         }
@@ -279,14 +289,39 @@ public class LogAnchorServiceImpl implements LogAnchorService {
                 + nullSafe(startHash) + "|" + nullSafe(endHash) + "|" + logCount;
     }
 
-    /** 按签名使用的密钥版本解析公钥；版本失效时返回 null */
-    private String resolvePublicKey(Integer keyVersion) {
+    /**
+     * 解析链锚版本号对应的候选公钥。
+     *
+     * <p>启用签名专用私钥后，新封存的链锚用签名公钥验签；启用之前封存的旧链锚
+     * 仍按当时的解密密钥版本验签。两种版本号各自递增，数值可能恰好相同，
+     * 所以同一版本号可能对应两把公钥：依次尝试，任一通过即视为签名有效。</p>
+     */
+    private List<String> resolvePublicKeys(Integer keyVersion) {
         int version = keyVersion == null || keyVersion <= 0 ? 1 : keyVersion;
+        List<String> publicKeys = new ArrayList<>(2);
+        SecurityCryptoProperties.Sm2SigningKey signingKey = resolveDedicatedSigningKey();
+        if (signingKey != null && signingKey.keyVersion() == version) {
+            try {
+                publicKeys.add(Sm2Util.derivePublicKeyHex(signingKey.privateKeyHex()));
+            } catch (Exception e) {
+                log.warn("[日志链锚] 无法解析签名专用密钥的 SM2 公钥: {}", e.getMessage());
+            }
+        }
         try {
-            String privateKey = securityCryptoProperties.resolveSm2PrivateKey(version);
-            return Sm2Util.derivePublicKeyHex(privateKey);
+            publicKeys.add(Sm2Util.derivePublicKeyHex(securityCryptoProperties.resolveSm2PrivateKey(version)));
         } catch (Exception e) {
             log.warn("[日志链锚] 无法解析 v{} 的 SM2 公钥: {}", version, e.getMessage());
+        }
+        return publicKeys;
+    }
+
+    /** 已配置的签名专用私钥；未配置（或两把私钥都缺失）时返回 null */
+    private SecurityCryptoProperties.Sm2SigningKey resolveDedicatedSigningKey() {
+        try {
+            SecurityCryptoProperties.Sm2SigningKey signingKey = securityCryptoProperties.resolveSm2SigningKey();
+            return signingKey != null && signingKey.dedicated() ? signingKey : null;
+        } catch (IllegalStateException e) {
+            // 验签只关心「签名是否有效」，私钥未配置按无法验签处理，不向上抛
             return null;
         }
     }

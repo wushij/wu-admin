@@ -1,9 +1,15 @@
 package com.admin.server.framework.websocket;
 
+import com.admin.server.common.util.ClientIpUtils;
+import com.admin.server.framework.config.DynamicConfigProvider;
 import com.admin.server.framework.security.core.AuthTokenResolver;
+import com.admin.server.framework.security.core.RiskPrincipal;
+import com.admin.server.framework.security.core.RiskScoringApi;
+import com.admin.server.framework.security.core.service.SessionKeyManager;
 import com.admin.server.framework.security.core.service.TokenService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.server.ServerHttpRequest;
@@ -19,11 +25,17 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 import java.util.Map;
 
 /**
- * WebSocket 握手鉴权：Header / Cookie 优先，移动端 H5 等无法自定义 WS Header 时回退 URL 查询参数。
+ * WebSocket 握手鉴权与强制会话密钥绑定。
  *
- * <p>鉴权通过后，若握手携带合法 {@code clientId}，则从 Redis 读取该客户端的会话 SM4 密钥
- * 并缓存到连接属性，供后续消息加解密使用。读取失败或密钥不存在时连接仍可建立，
- * 消息按明文收发（兼容旧客户端）。</p>
+ * <p><b>鉴权优先级：</b>
+ * <ol>
+ *   <li>优先校验并原子消费 URL 中的 30 秒一次性短效票据（{@code ?ticket=...}）；</li>
+ *   <li>无票据时仅允许从请求头或 {@code HttpOnly Cookie} 读取令牌，彻底禁止通过 URL 查询参数传递长期 Token。</li>
+ * </ol></p>
+ *
+ * <p><b>强制加密防降级：</b>当 {@code app.websocket.encrypt-enabled=true} 且系统运行态启用了 SM4 加密时，
+ * 握手必须提供合法 {@code clientId}、通过归属校验且在 Redis 中成功绑定会话 SM4 密钥，
+ * 不再因缺失或伪造 {@code clientId} 放行明文连接。</p>
  */
 @Slf4j
 @Component
@@ -36,14 +48,38 @@ public class WebSocketHandshakeInterceptor implements HandshakeInterceptor {
 
     private final TokenService tokenService;
     private final StringRedisTemplate stringRedisTemplate;
+    private final SessionKeyManager sessionKeyManager;
+    private final WsTicketService wsTicketService;
+    private final DynamicConfigProvider dynamicConfigProvider;
+    private final RiskScoringApi riskScoringApi;
     private final boolean encryptEnabled;
 
+    @Autowired
     public WebSocketHandshakeInterceptor(TokenService tokenService,
                                          StringRedisTemplate stringRedisTemplate,
+                                         SessionKeyManager sessionKeyManager,
+                                         WsTicketService wsTicketService,
+                                         DynamicConfigProvider dynamicConfigProvider,
+                                         RiskScoringApi riskScoringApi,
                                          @Value("${app.websocket.encrypt-enabled:true}") boolean encryptEnabled) {
         this.tokenService = tokenService;
         this.stringRedisTemplate = stringRedisTemplate;
+        this.sessionKeyManager = sessionKeyManager;
+        this.wsTicketService = wsTicketService;
+        this.dynamicConfigProvider = dynamicConfigProvider;
+        this.riskScoringApi = riskScoringApi;
         this.encryptEnabled = encryptEnabled;
+    }
+
+    /** 兼容既有 6 参单测构造器 */
+    public WebSocketHandshakeInterceptor(TokenService tokenService,
+                                         StringRedisTemplate stringRedisTemplate,
+                                         SessionKeyManager sessionKeyManager,
+                                         WsTicketService wsTicketService,
+                                         DynamicConfigProvider dynamicConfigProvider,
+                                         boolean encryptEnabled) {
+        this(tokenService, stringRedisTemplate, sessionKeyManager, wsTicketService,
+                dynamicConfigProvider, null, encryptEnabled);
     }
 
     @Override
@@ -52,49 +88,94 @@ public class WebSocketHandshakeInterceptor implements HandshakeInterceptor {
         if (!(request instanceof ServletServerHttpRequest servletRequest)) {
             return false;
         }
-        String token = AuthTokenResolver.resolve(servletRequest.getServletRequest(), true);
-        if (!StringUtils.hasText(token)) {
-            return false;
-        }
-        Long userId = tokenService.getUserId(token);
+        HttpServletRequest httpRequest = servletRequest.getServletRequest();
+        Long userId = resolveAuthenticatedUserId(httpRequest);
         if (userId == null) {
             return false;
         }
+        // 账号级风控封禁校验：防止被封禁账号通过 WebSocket 绕过 HTTP 过滤器维持长连接
+        if (isAccountRiskBlocked(httpRequest, userId)) {
+            log.warn("WebSocket 握手被风控拒绝：账号处于封禁状态 userId={}", userId);
+            return false;
+        }
         attributes.put("userId", userId);
-        return attachSessionSm4Key(servletRequest.getServletRequest(), attributes);
+        return attachSessionSm4Key(httpRequest, attributes);
+    }
+
+    private boolean isAccountRiskBlocked(HttpServletRequest request, Long userId) {
+        if (riskScoringApi == null || dynamicConfigProvider == null || !dynamicConfigProvider.isRiskEnabled()) {
+            return false;
+        }
+        try {
+            String clientIp = ClientIpUtils.resolve(request);
+            return riskScoringApi.isBlocked(RiskPrincipal.ofUser(userId, clientIp));
+        } catch (Exception e) {
+            log.warn("WebSocket 握手读取账号风控状态失败，按放行处理: userId={}, error={}", userId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 解析握手身份：优先一次性短效 ticket，其次仅允许 Header / HttpOnly Cookie，不再接受 URL 中的长期 Token。
+     */
+    private Long resolveAuthenticatedUserId(HttpServletRequest request) {
+        String ticket = request.getParameter("ticket");
+        if (StringUtils.hasText(ticket)) {
+            Long uid = wsTicketService != null ? wsTicketService.consumeTicket(ticket) : null;
+            if (uid == null) {
+                log.warn("WebSocket 握手一次性票据无效或已过期，拒绝连接");
+            }
+            return uid;
+        }
+        String token = AuthTokenResolver.resolve(request, false);
+        if (!StringUtils.hasText(token)) {
+            return null;
+        }
+        return tokenService.getUserId(token);
     }
 
     /**
      * 解析 clientId 并绑定会话 SM4 密钥。
      *
-     * <p>加密开启时，携带合法 clientId 但 Redis 中无密钥的连接直接拒绝，
-     * 让客户端在 session-sign-init 完成后重连，保证连接首帧即加密；
-     * 未携带 clientId 的旧客户端与全局关闭加密时仍允许明文连接。</p>
-     *
-     * @return {@code false} 表示拒绝握手
+     * <p>加密启用（{@code app.websocket.encrypt-enabled=true} 且运行态 SM4 加密生效）时，
+     * 缺失 clientId、格式非法、归属不一致或 Redis 无密钥均直接拒绝握手，杜绝零成本明文降级。</p>
      */
     private boolean attachSessionSm4Key(HttpServletRequest request, Map<String, Object> attributes) {
+        boolean requireEncryption = encryptEnabled
+                && (dynamicConfigProvider == null || dynamicConfigProvider.isSm4EncryptEffective());
+
         String clientId = request.getParameter("clientId");
         if (!StringUtils.hasText(clientId)) {
             clientId = request.getHeader("X-Client-Id");
         }
         if (!isValidClientId(clientId)) {
+            if (requireEncryption) {
+                log.warn("WebSocket 握手缺少合法 clientId，加密已启用禁止明文降级连接");
+                return false;
+            }
             return true;
         }
-        attributes.put("clientId", clientId.trim());
-        if (!encryptEnabled) {
+        String cleanClientId = clientId.trim();
+        attributes.put("clientId", cleanClientId);
+        if (!requireEncryption) {
             return true;
         }
         try {
-            String key = stringRedisTemplate.opsForValue().get(SESSION_SM4_KEY_PREFIX + clientId.trim());
+            Object userId = attributes.get("userId");
+            if (userId instanceof Long uid && !sessionKeyManager.isOwnedBy(cleanClientId, uid)) {
+                log.warn("WebSocket 握手 clientId 归属与当前账号不一致，拒绝连接 clientId={}, userId={}",
+                        cleanClientId, uid);
+                return false;
+            }
+            String key = stringRedisTemplate.opsForValue().get(SESSION_SM4_KEY_PREFIX + cleanClientId);
             if (StringUtils.hasText(key)) {
                 attributes.put(WebSocketCryptoSupport.ATTR_SM4_KEY, key);
                 return true;
             }
-            log.warn("WebSocket 握手缺少会话密钥，拒绝连接 clientId={}", clientId);
+            log.warn("WebSocket 握手缺少会话密钥，拒绝连接 clientId={}", cleanClientId);
             return false;
         } catch (Exception e) {
-            log.warn("读取 WebSocket 会话密钥失败，拒绝连接 clientId={}: {}", clientId, e.getMessage());
+            log.warn("读取 WebSocket 会话密钥失败，拒绝连接 clientId={}: {}", cleanClientId, e.getMessage());
             return false;
         }
     }

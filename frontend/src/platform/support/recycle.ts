@@ -1,7 +1,6 @@
 import type { RecycleContributor } from '@/shared/contracts/recycle'
 import { jobRecycleContributors } from './job/recycle'
 import { fileRecycleContributors } from './file/recycle'
-import { genRecycleContributors } from './gen/recycle'
 
 /**
  * support 模块回收站贡献聚合。
@@ -11,5 +10,4 @@ import { genRecycleContributors } from './gen/recycle'
 export const supportRecycleContributors: RecycleContributor[] = [
   ...jobRecycleContributors,
   ...fileRecycleContributors,
-  ...genRecycleContributors,
 ]

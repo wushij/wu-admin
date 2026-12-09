@@ -1,5 +1,8 @@
 server:
   port: 8080
+  # 开启原生反代头识别（X-Forwarded-Proto / X-Forwarded-For / X-Forwarded-Host），
+  # 确保 HTTPS 生产环境下 request.getScheme() 与 isSecure() 准确识别
+  forward-headers-strategy: native
   servlet:
     # 统一 API 前缀，与前端 axios baseURL `/api` 一致
     context-path: /api
@@ -12,8 +15,8 @@ app:
   api-docs:
     server-url: http://localhost:3000/api
   websocket:
-    # WebSocket 消息 SM4-GCM 加密：连接握手时按 clientId 取会话密钥，
-    # 客户端无密钥（旧版本/未协商）时自动降级明文，保证兼容。
+    # WebSocket 消息 SM4-GCM 加密：连接握手时按 clientId 校验归属并取会话密钥，
+    # 开启后严禁降级为明文通道。
     encrypt-enabled: true
   log:
     retention:
@@ -37,6 +40,9 @@ app:
 spring:
   application:
     name: backend
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
   mvc:
     throw-exception-if-no-handler-found: true
   profiles:

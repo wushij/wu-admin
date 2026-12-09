@@ -66,8 +66,8 @@
           <view class="security-risk__track">
             <view
               class="security-risk__fill"
-              :class="{ 'security-risk__fill--danger': item.riskLevel >= 4 }"
-              :style="{ width: `${Math.min(100, Math.round((item.riskScore / 120) * 100))}%` }"
+              :class="{ 'security-risk__fill--danger': item.blocked || item.riskLevel >= 4 }"
+              :style="{ width: `${Math.min(100, Math.round((item.riskScore / Math.max(1, banScore)) * 100))}%` }"
             />
           </view>
           <text class="security-risk__score">{{ item.riskScore }} 分 · {{ item.riskLevelText }}</text>
@@ -127,17 +127,21 @@ import {
   formatRemainingSeconds,
 } from '@/platform/security/pages/utils/display'
 
-defineProps<{
-  keyword: string
-  level: number | undefined
-  blocked: boolean | undefined
-  canBlock: boolean
-  canUnblock: boolean
-  riskList: RiskSubjectVO[]
-  riskLoading: boolean
-  riskFinished: boolean
-  riskEmpty: boolean
-}>()
+withDefaults(
+  defineProps<{
+    keyword: string
+    level: number | undefined
+    blocked: boolean | undefined
+    canBlock: boolean
+    canUnblock: boolean
+    riskList: RiskSubjectVO[]
+    riskLoading: boolean
+    riskFinished: boolean
+    riskEmpty: boolean
+    banScore?: number
+  }>(),
+  { banScore: 120 },
+)
 
 defineEmits<{
   'update:keyword': [value: string]

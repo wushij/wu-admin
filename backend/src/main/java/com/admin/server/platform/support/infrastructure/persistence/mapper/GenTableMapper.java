@@ -4,13 +4,10 @@ import com.admin.server.platform.support.infrastructure.persistence.po.DatabaseC
 import com.admin.server.platform.support.infrastructure.persistence.po.DatabaseTableVO;
 import com.admin.server.platform.support.infrastructure.persistence.po.GenTableDO;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -74,24 +71,6 @@ public interface GenTableMapper extends BaseMapper<GenTableDO> {
         """)
     List<DatabaseColumnVO> selectDbColumnsByTableName(@Param("tableName") String tableName);
 
-    @Select({
-            "<script>",
-            "SELECT * FROM gen_table",
-            "WHERE deleted = 1",
-            "<if test='tableName != null and tableName != \"\"'>",
-            "  AND table_name LIKE CONCAT('%', #{tableName}, '%')",
-            "</if>",
-            "ORDER BY update_time DESC",
-            "</script>"
-    })
-    IPage<GenTableDO> selectDeletedPage(Page<GenTableDO> page, @Param("tableName") String tableName);
-
-    @Update("UPDATE gen_table SET deleted = 0, update_time = NOW() WHERE id = #{id} AND deleted = 1")
-    int restoreById(@Param("id") Long id);
-
-    @Update("UPDATE gen_table SET deleted = 1, update_time = NOW() WHERE id = #{id} AND IFNULL(deleted, 0) = 0")
-    int softDeleteById(@Param("id") Long id);
-
-    @Delete("DELETE FROM gen_table WHERE id = #{id} AND deleted = 1")
+    @Delete("DELETE FROM gen_table WHERE id = #{id}")
     int deletePhysicalById(@Param("id") Long id);
 }

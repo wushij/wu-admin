@@ -6,9 +6,11 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.admin.server.common.exception.BusinessException;
+import com.admin.server.common.util.ClientIpUtils;
 import com.admin.server.platform.config.infrastructure.persistence.po.SysConfigGroupDO;
 import com.admin.server.platform.config.infrastructure.persistence.mapper.SysConfigGroupMapper;
 import com.admin.server.platform.config.infrastructure.cache.SysConfigCacheService;
+import com.admin.server.platform.config.infrastructure.crypto.SysConfigSecretCrypto;
 import com.admin.server.platform.config.application.SysConfigGroupService;
 import com.admin.server.platform.config.application.SystemConfigHelper;
 import com.admin.server.platform.config.api.WebhookValidatorPort;
@@ -38,6 +40,7 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
     private final SysConfigCacheService sysConfigCacheService;
     private final SystemConfigHelper systemConfigHelper;
     private final WebhookValidatorPort webhookValidatorPort;
+    private final SysConfigSecretCrypto sysConfigSecretCrypto;
 
     @Override
     public List<SysConfigGroupDO> listAll() {
@@ -63,9 +66,12 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
             throw new BusinessException("配置分组不存在: " + groupCode);
         }
 
-        JSONObject oldJson = null;
+        JSONObject oldJson;
         if (StrUtil.isNotBlank(row.getConfigValue()) && JSONUtil.isTypeJSON(row.getConfigValue())) {
-            oldJson = JSONUtil.parseObj(row.getConfigValue());
+            JSONObject storedOld = JSONUtil.parseObj(row.getConfigValue());
+            oldJson = sysConfigSecretCrypto != null
+                    ? sysConfigSecretCrypto.decryptGroupJson(groupCode, storedOld)
+                    : storedOld;
         } else {
             oldJson = new JSONObject();
         }
@@ -80,9 +86,17 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
         String groupTitle = getGroupTitle(groupCode);
         OperLogContext.setTitle("系统配置 - " + groupTitle);
         OperLogContext.setDiffItems(diffItems);
-        OperLogContext.setAction("修改系统配置「" + groupTitle + "」: " + String.join("；", diffItems));
+        // 摘要只展示前 6 项，完整变更仍保留在「变更明细」中，避免一行日志被几十个字段淹没
+        int summaryLimit = 6;
+        String summary = diffItems.size() <= summaryLimit
+                ? String.join("；", diffItems)
+                : String.join("；", diffItems.subList(0, summaryLimit)) + "；等 " + diffItems.size() + " 项";
+        OperLogContext.setAction("修改系统配置「" + groupTitle + "」: " + summary);
 
-        row.setConfigValue(json.toString());
+        JSONObject persistedJson = sysConfigSecretCrypto != null
+                ? sysConfigSecretCrypto.encryptGroupJson(groupCode, json)
+                : json;
+        row.setConfigValue(persistedJson.toString());
         configGroupMapper.updateById(row);
         sysConfigCacheService.refreshAll();
     }
@@ -121,7 +135,8 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
             return true;
         }
         return lower.endsWith("secret") || lower.endsWith("key") || lower.endsWith("password")
-                || lower.endsWith("token") || lower.contains("privatekey") || lower.contains("apiv3key");
+                || lower.endsWith("token") || lower.contains("privatekey") || lower.contains("apiv3key")
+                || lower.contains("webhook");
     }
 
     private Object sanitizeForLog(Object obj) {
@@ -163,6 +178,10 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
             if (java.util.Objects.equals(oldVal, newVal)) {
                 continue;
             }
+            // null 与空白字符串等价：首次保存时前端会提交整组字段，未填写的空字段不应产生「无 -> 」噪音
+            if (!isSensitiveKey(key) && isBlankConfigValue(oldVal) && isBlankConfigValue(newVal)) {
+                continue;
+            }
             String label = getFieldLabel(groupCode, key);
             if (isSensitiveKey(key)) {
                 boolean hadOld = oldVal != null && StrUtil.isNotBlank(String.valueOf(oldVal));
@@ -183,7 +202,35 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
         return diffs;
     }
 
+    /** 配置值为空：null 或空白字符串（数字 0、布尔 false 不算空） */
+    private boolean isBlankConfigValue(Object val) {
+        return val == null || (val instanceof String && StrUtil.isBlank((String) val));
+    }
+
     private String getFieldLabel(String groupCode, String key) {
+        if (SystemConfigHelper.GROUP_FILE.equals(groupCode)) {
+            switch (key) {
+                case "type": return "存储引擎";
+                case "localPath": return "本地存储路径";
+                case "localDomain": return "本地访问域名";
+                case "minioEndpoint": return "MinIO 地址";
+                case "minioDomain": return "MinIO 访问域名";
+                case "minioAccessKey": return "MinIO AccessKey";
+                case "minioSecretKey": return "MinIO SecretKey";
+                case "minioBucket": return "MinIO 存储桶";
+                case "cosRegion": return "腾讯云地域";
+                case "cosBucket": return "腾讯云存储桶";
+                case "cosSecretId": return "腾讯云 SecretId";
+                case "cosSecretKey": return "腾讯云 SecretKey";
+                case "cosDomain": return "腾讯云访问域名";
+                case "ossEndpoint": return "阿里云 Endpoint";
+                case "ossBucket": return "阿里云存储桶";
+                case "ossAccessKeyId": return "阿里云 AccessKeyId";
+                case "ossAccessKeySecret": return "阿里云 AccessKeySecret";
+                case "ossDomain": return "阿里云访问域名";
+                default: break;
+            }
+        }
         if (SystemConfigHelper.GROUP_LOGIN.equals(groupCode)) {
             switch (key) {
                 case "captchaEnabled": return "登录人机校检";
@@ -235,6 +282,30 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
             switch (key) {
                 case "disableDevtool": return "禁用开发者工具";
                 case "isConcurrent": return "并发登录";
+                case "sm2EncryptEnabled": return "SM2密码加密";
+                case "sm4EncryptEnabled": return "SM4数据加密";
+                case "sm2SignEnabled":
+                case "sm3SignEnabled": return "数字签名验签";
+                case "sm2EnvelopeEnabled": return "SM2数字信封";
+                case "timestampEnabled": return "时间戳校验";
+                case "nonceEnabled": return "Nonce校验";
+                case "riskEnabled": return "启用风控";
+                case "riskWindowMinutes": return "风控滑动窗口";
+                case "riskNoticeScore": return "关注阈值";
+                case "riskWarnScore": return "警告阈值";
+                case "riskChallengeScore": return "挑战阈值";
+                case "riskBlockScore": return "临时封禁阈值";
+                case "riskBanScore": return "最高档阈值";
+                case "riskBlockSeconds": return "临时封禁时长";
+                case "riskBanSeconds": return "最高档封禁时长";
+                case "riskChallengeEnabled": return "启用风控挑战";
+                case "riskBehaviorEnabled": return "行为识别";
+                case "riskPageScanThreshold": return "翻页遍历阈值";
+                case "riskExportThreshold": return "批量导出阈值";
+                case "riskPathScanThreshold": return "404路径扫描阈值";
+                case "riskIpWhitelist": return "风控IP白名单";
+                case "riskCustomUaKeywords": return "自定义拦截UA关键字";
+                case "riskAlertWebhook": return "告警Webhook";
                 case "honeypotEnabled": return "蜜罐诱捕开关";
                 case "honeypotRiskDelta": return "蜜罐命中风险分";
                 case "honeypotBlockSeconds": return "蜜罐封禁时长";
@@ -400,6 +471,52 @@ public class SysConfigGroupServiceImpl implements SysConfigGroupService {
         int honeyTarpit = json.getInt("honeypotTarpitMs", 300);
         if (honeyTarpit < 0 || honeyTarpit > 3000) {
             throw new BusinessException("蜜罐响应延迟须在 0～3000 毫秒之间");
+        }
+        int pageScanThreshold = json.getInt("riskPageScanThreshold", 8);
+        if (pageScanThreshold < 3 || pageScanThreshold > 200) {
+            throw new BusinessException("翻页遍历阈值须在 3～200 之间");
+        }
+        int exportThreshold = json.getInt("riskExportThreshold", 5);
+        if (exportThreshold < 2 || exportThreshold > 100) {
+            throw new BusinessException("批量导出阈值须在 2～100 之间");
+        }
+        int pathScanThreshold = json.getInt("riskPathScanThreshold", 15);
+        if (pathScanThreshold < 5 || pathScanThreshold > 200) {
+            throw new BusinessException("404 路径扫描阈值须在 5～200 之间");
+        }
+        String ipWhitelist = json.getStr("riskIpWhitelist", "");
+        if (StrUtil.isNotBlank(ipWhitelist)) {
+            String[] rules = ipWhitelist.split("[,;\\r\\n]+");
+            int validCount = 0;
+            for (String rule : rules) {
+                String clean = rule.trim();
+                if (clean.isEmpty()) {
+                    continue;
+                }
+                if (++validCount > 100) {
+                    throw new BusinessException("风控 IP 白名单最多配置 100 条规则");
+                }
+                if (!ClientIpUtils.isValidIpOrCidr(clean)) {
+                    throw new BusinessException("风控 IP 白名单包含非法 IP 或 CIDR 规则：" + clean);
+                }
+            }
+        }
+        String customUa = json.getStr("riskCustomUaKeywords", "");
+        if (StrUtil.isNotBlank(customUa)) {
+            String[] keywords = customUa.split("[,;\\r\\n]+");
+            int validCount = 0;
+            for (String keyword : keywords) {
+                String clean = keyword.trim();
+                if (clean.isEmpty()) {
+                    continue;
+                }
+                if (++validCount > 100) {
+                    throw new BusinessException("自定义拦截 UA 关键字最多配置 100 条");
+                }
+                if (clean.length() < 2 || clean.length() > 64) {
+                    throw new BusinessException("自定义拦截 UA 关键字长度须在 2～64 字符之间：" + clean);
+                }
+            }
         }
     }
 

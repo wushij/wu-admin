@@ -10,12 +10,17 @@ import com.admin.server.framework.security.core.RiskScoringApi;
 import jakarta.servlet.http.HttpServletRequest;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.annotation.Before;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.concurrent.TimeUnit;
 
 /**
  * {@link RequirePermission} 的执行器：登录态由 Sa-Token 判定，权限码由 {@link PermissionApi} 判定。
@@ -26,12 +31,26 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Order(Ordered.HIGHEST_PRECEDENCE + 100)
 public class RequirePermissionAspect {
 
+    private static final String PERM_DENIED_COOLDOWN_PREFIX = "security:risk:cd:perm:";
+    private static final long PERM_DENIED_COOLDOWN_SECONDS = 30L;
+
     private final PermissionApi permissionApi;
     private final RiskScoringApi riskScoringApi;
+    private final StringRedisTemplate stringRedisTemplate;
 
+    @Autowired
+    public RequirePermissionAspect(PermissionApi permissionApi, RiskScoringApi riskScoringApi,
+                                   ObjectProvider<StringRedisTemplate> stringRedisTemplateProvider) {
+        this.permissionApi = permissionApi;
+        this.riskScoringApi = riskScoringApi;
+        this.stringRedisTemplate = stringRedisTemplateProvider != null ? stringRedisTemplateProvider.getIfAvailable() : null;
+    }
+
+    /** 兼容既有 2 参单测构造器 */
     public RequirePermissionAspect(PermissionApi permissionApi, RiskScoringApi riskScoringApi) {
         this.permissionApi = permissionApi;
         this.riskScoringApi = riskScoringApi;
+        this.stringRedisTemplate = null;
     }
 
     @Before("@annotation(requirePermission)")
@@ -80,6 +99,15 @@ public class RequirePermissionAspect {
             }
             HttpServletRequest request = servletAttributes.getRequest();
             RiskPrincipal subject = RiskPrincipalResolver.resolve(request);
+            // 同主体同一权限编码 30 秒冷却：防止权限刚变更的用户进页面并发请求多个接口瞬间连加 6 次直接顶爆封禁阈值
+            if (stringRedisTemplate != null) {
+                String cdKey = PERM_DENIED_COOLDOWN_PREFIX + subject.key() + ":" + requirePermission.value();
+                Boolean acquired = stringRedisTemplate.opsForValue()
+                        .setIfAbsent(cdKey, "1", PERM_DENIED_COOLDOWN_SECONDS, TimeUnit.SECONDS);
+                if (Boolean.FALSE.equals(acquired)) {
+                    return;
+                }
+            }
             riskScoringApi.addRisk(subject, 15, "PERMISSION_DENIED", "BLOCKED",
                     request.getRequestURI(), request.getMethod(),
                     request.getHeader("User-Agent"),

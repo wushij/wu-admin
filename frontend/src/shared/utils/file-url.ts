@@ -18,3 +18,28 @@ export function normalizeFileApiUrl(url: string): string {
   if (url.startsWith('/api')) return url
   return url.startsWith('/') ? `/api${url}` : `/api/${url}`
 }
+
+/** 从 Content-Disposition 响应头解析文件名（兼容 RFC 5987 filename*=UTF-8'' 与普通 filename） */
+export function parseDownloadFilename(disposition: string | undefined): string | null {
+  if (!disposition) return null
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1])
+    } catch {
+      return utf8Match[1]
+    }
+  }
+  const plainMatch = disposition.match(/filename="?([^";]+)"?/i)
+  return plainMatch?.[1] ?? null
+}
+
+/** 触发浏览器 Blob 文件保存并释放临时对象 URL */
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}

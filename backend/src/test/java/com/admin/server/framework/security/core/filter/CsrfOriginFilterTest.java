@@ -1,5 +1,7 @@
 package com.admin.server.framework.security.core.filter;
 
+import com.admin.server.framework.security.core.RiskPrincipal;
+import com.admin.server.framework.security.core.RiskScoringApi;
 import com.admin.server.framework.web.core.ApiErrorResponseWriter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
@@ -47,6 +49,7 @@ class CsrfOriginFilterTest {
         lenient().when(request.getServerPort()).thenReturn(8080);
         lenient().when(request.getRemoteAddr()).thenReturn("127.0.0.1");
         lenient().when(request.getServletPath()).thenReturn("/system/user");
+        lenient().when(request.getHeader("Sec-Fetch-Site")).thenReturn(null);
     }
 
     @Test
@@ -135,16 +138,105 @@ class CsrfOriginFilterTest {
     }
 
     @Test
-    @DisplayName("既无 Origin 也无 Referer 时放行（非浏览器客户端）")
-    void noOriginNoRefererPasses() throws Exception {
+    @DisplayName("无 Origin 与 Referer 且缺少同源 Sec-Fetch-Site 时拒绝（防 no-referrer CSRF 绕过）")
+    void noOriginNoRefererWithoutSameOriginFetchSiteRejected() throws Exception {
         when(request.getMethod()).thenReturn("POST");
         when(request.getCookies()).thenReturn(authCookie());
         when(request.getHeader("Origin")).thenReturn(null);
         when(request.getHeader("Referer")).thenReturn(null);
+        when(request.getHeader("Sec-Fetch-Site")).thenReturn(null);
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(chain, never()).doFilter(request, response);
+        verify(errorResponseWriter).write(eq(response), eq(403), anyString());
+    }
+
+    @Test
+    @DisplayName("无 Origin/Referer 但浏览器声明 Sec-Fetch-Site=same-origin 时放行")
+    void sameOriginFetchSitePassesWhenOriginMissing() throws Exception {
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getCookies()).thenReturn(authCookie());
+        when(request.getHeader("Origin")).thenReturn(null);
+        when(request.getHeader("Referer")).thenReturn(null);
+        when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
 
         filter.doFilterInternal(request, response, chain);
 
         verify(chain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("Sec-Fetch-Site=cross-site 的 Cookie 写请求直接拒绝 403")
+    void crossSiteFetchMetadataRejected() throws Exception {
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getCookies()).thenReturn(authCookie());
+        when(request.getHeader("Sec-Fetch-Site")).thenReturn("cross-site");
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(chain, never()).doFilter(request, response);
+        verify(errorResponseWriter).write(eq(response), eq(403), contains("跨站来源"));
+    }
+
+    @Test
+    @DisplayName("通配符规则拒绝 userinfo/查询串伪造 Origin，放行合法子域名")
+    void wildcardPatternRejectsUserinfoBypassAndAllowsValidSubdomain() throws Exception {
+        ReflectionTestUtils.setField(filter, "allowedOrigins", "https://*.example.com");
+
+        // 攻击者尝试用 @ 绕过 .* 匹配
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getCookies()).thenReturn(authCookie());
+        when(request.getHeader("Origin")).thenReturn("https://evil.com@.example.com");
+        filter.doFilterInternal(request, response, chain);
+        verify(chain, never()).doFilter(request, response);
+        verify(errorResponseWriter).write(eq(response), eq(403), contains("跨站来源"));
+
+        // 合法子域应放行
+        reset(chain, errorResponseWriter);
+        when(request.getHeader("Origin")).thenReturn("https://app.example.com");
+        filter.doFilterInternal(request, response, chain);
+        verify(chain).doFilter(request, response);
+    }
+
+    @Test
+    @DisplayName("开发环境局域网通配符放行指定端口内网来源，拒绝未放行端口")
+    void lanWildcardOriginMatchesAllowedPortsOnly() throws Exception {
+        ReflectionTestUtils.setField(filter, "allowedOrigins", "http://10.*:5174,http://192.168.*:5174");
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getCookies()).thenReturn(authCookie());
+
+        when(request.getHeader("Origin")).thenReturn("http://10.207.44.67:5174");
+        filter.doFilterInternal(request, response, chain);
+        verify(chain).doFilter(request, response);
+
+        reset(chain, errorResponseWriter);
+        when(request.getHeader("Origin")).thenReturn("http://10.207.44.67:9999");
+        filter.doFilterInternal(request, response, chain);
+        verify(chain, never()).doFilter(request, response);
+        verify(errorResponseWriter).write(eq(response), eq(403), contains("跨站来源"));
+    }
+
+    @Test
+    @DisplayName("CSRF 拦截时联动向风控上报 CSRF_BLOCK（+25）")
+    void csrfBlockReportsRiskScore() throws Exception {
+        RiskScoringApi riskScoringApi = mock(RiskScoringApi.class);
+        CsrfOriginFilter wiredFilter = new CsrfOriginFilter(errorResponseWriter, riskScoringApi);
+        ReflectionTestUtils.setField(wiredFilter, "allowedOrigins", "http://localhost:3000");
+
+        org.springframework.mock.web.MockHttpServletRequest mockReq =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/system/user");
+        mockReq.setServletPath("/system/user");
+        mockReq.setRemoteAddr("127.0.0.1");
+        mockReq.setCookies(authCookie());
+        mockReq.addHeader("Origin", "https://evil.example.com");
+        mockReq.addHeader("User-Agent", "Mozilla/5.0");
+
+        wiredFilter.doFilterInternal(mockReq, response, chain);
+
+        verify(chain, never()).doFilter(mockReq, response);
+        verify(riskScoringApi).addRisk(any(RiskPrincipal.class), eq(25), eq("CSRF_BLOCK"), eq("BLOCKED"),
+                eq("/system/user"), eq("POST"), eq("Mozilla/5.0"), contains("跨站来源"));
     }
 
     private Cookie[] authCookie() {

@@ -10,6 +10,13 @@
               {{ formatEventTypeName(activeEvent.eventType) }} ({{ activeEvent.eventType }})
             </el-tag>
           </el-descriptions-item>
+          <el-descriptions-item label="风险主体">
+            {{ eventPrincipalLabel(activeEvent).label }}
+            <span
+              v-if="eventPrincipalLabel(activeEvent).isUser"
+              class="principal-raw motion-tabular"
+            >（{{ activeEvent.principal }}）</span>
+          </el-descriptions-item>
           <el-descriptions-item label="客户端 IP">{{ activeEvent.ipaddr }}</el-descriptions-item>
           <el-descriptions-item label="请求端点">
             {{ activeEvent.requestMethod }} {{ activeEvent.requestUri }}
@@ -18,9 +25,11 @@
             本次增量 +{{ activeEvent.riskDelta }}，当前总计 {{ activeEvent.totalRiskScore }} 分
           </el-descriptions-item>
           <el-descriptions-item label="处置动作">
-            {{ activeEvent.action === 'FORBIDDEN' ? '自动临时封禁' : '直接 403 阻断' }}
+            <el-tag :type="getActionTagType(activeEvent.action)" size="small">
+              {{ formatAction(activeEvent.action) }} ({{ activeEvent.action }})
+            </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="拦截时间">{{ activeEvent.createTime }}</el-descriptions-item>
+          <el-descriptions-item label="拦截时间">{{ formatDateTimeDisplay(activeEvent.createTime) }}</el-descriptions-item>
           <el-descriptions-item label="详细触发原因">
             <span class="reason-danger">{{ activeEvent.reason }}</span>
           </el-descriptions-item>
@@ -49,30 +58,58 @@
             {{ activeSubject.blocked ? `剩余 ${formatRemainingSeconds(activeSubject.remainingSeconds)}` : '正常' }}
           </el-descriptions-item>
         </el-descriptions>
-        <el-table v-if="subjectEvents.length" :data="subjectEvents" border stripe size="small">
-          <el-table-column prop="eventType" label="类型" width="150">
-            <template #default="{ row }">
-              <el-tag :type="getEventTypeTagType(row.eventType)" size="small">
-                {{ formatEventTypeName(row.eventType) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="riskDelta" label="加分" width="70" align="center">
-            <template #default="{ row }">+{{ row.riskDelta }}</template>
-          </el-table-column>
-          <el-table-column prop="totalRiskScore" label="累计" width="70" align="center" />
-          <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
-          <el-table-column prop="createTime" label="时间" width="170" />
-        </el-table>
+        <template v-if="subjectEvents.length">
+          <el-table
+            :data="pagedSubjectEvents"
+            border
+            stripe
+            size="small"
+            max-height="420"
+            class="subject-events-table"
+          >
+            <el-table-column prop="eventType" label="类型" width="114" align="center">
+              <template #default="{ row }">
+                <el-tag :type="getEventTypeTagType(row.eventType)" size="small" class="compact-event-tag">
+                  {{ formatEventTypeName(row.eventType) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="riskDelta" label="加分" width="52" align="center">
+              <template #default="{ row }">
+                <span class="motion-tabular">+{{ row.riskDelta }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="totalRiskScore" label="累计" width="52" align="center">
+              <template #default="{ row }">
+                <span class="motion-tabular">{{ row.totalRiskScore }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reason" label="原因" min-width="146" show-overflow-tooltip />
+            <el-table-column prop="createTime" label="时间" width="146" align="center">
+              <template #default="{ row }">
+                <span class="motion-tabular event-time-nowrap">{{ formatDateTimeDisplay(row.createTime) }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-if="subjectEvents.length > subjectEventsPageSize"
+            v-model:current-page="subjectEventsPageNo"
+            :page-size="subjectEventsPageSize"
+            :total="subjectEvents.length"
+            layout="total, prev, pager, next"
+            small
+            class="subject-events-pagination"
+          />
+        </template>
         <EmptyState v-else title="暂无主体事件" description="该主体最近没有安全事件记录" />
       </div>
     </el-drawer>
 
     <!-- 手动封禁对话框 -->
-    <el-dialog v-model="blockDialogVisible" title="手动封禁风险主体 IP" width="460px">
+    <el-dialog v-model="blockDialogVisible" title="手动封禁风险主体" width="460px">
       <el-form :model="blockForm" label-width="100px">
-        <el-form-item label="目标 IP" required>
-          <el-input v-model="blockForm.ip" placeholder="例如：192.168.1.100" />
+        <el-form-item label="目标主体" required>
+          <el-input v-model="blockForm.ip" placeholder="IP 地址、用户名或 user:ID（如 zhangsan）" />
         </el-form-item>
         <el-form-item label="封禁时长">
           <el-select v-model="blockForm.duration" placeholder="请选择封禁时长" style="width: 100%">
@@ -97,12 +134,17 @@
 
 <script setup lang="ts">
 import EmptyState from '@/shared/ui/primitives/EmptyState.vue'
+import { computed, ref, watch } from 'vue'
 import type { RiskSubjectVO, SecurityEventVO } from '@/platform/security/api'
 import {
   formatEventTypeName,
   getEventTypeTagType,
+  formatAction,
+  getActionTagType,
   formatRemainingSeconds,
   formatPrincipalDisplayName,
+  formatEventPrincipalLabel,
+  formatDateTimeDisplay,
 } from '../utils/securityLogFormatters'
 
 const detailVisible = defineModel<boolean>('detailVisible', { default: false })
@@ -112,7 +154,7 @@ const blockForm = defineModel<{ ip: string; duration: number; reason: string }>(
   required: true,
 })
 
-defineProps<{
+const props = defineProps<{
   activeEvent: SecurityEventVO | null
   activeSubject: RiskSubjectVO | null
   subjectEvents: SecurityEventVO[]
@@ -122,12 +164,36 @@ defineProps<{
 defineEmits<{
   confirmBlock: []
 }>()
+
+/** 主体事件抽屉每页条数（接口最多返回 50 条，此处前端分页展示） */
+const subjectEventsPageSize = 10
+const subjectEventsPageNo = ref(1)
+
+const pagedSubjectEvents = computed(() => {
+  const start = (subjectEventsPageNo.value - 1) * subjectEventsPageSize
+  return props.subjectEvents.slice(start, start + subjectEventsPageSize)
+})
+
+// 抽屉每次打开或切换主体时回到第一页
+watch([() => props.subjectEvents, subjectEventsVisible], () => {
+  subjectEventsPageNo.value = 1
+})
+
+/** 详情展示主体：账号主体显示用户名，缺失时回退账号 ID */
+function eventPrincipalLabel(event: SecurityEventVO | null) {
+  return formatEventPrincipalLabel(event?.principal, event?.ipaddr, event?.username, event?.nickname)
+}
 </script>
 
 <style scoped>
 .reason-danger {
   color: var(--color-danger);
   font-weight: 600;
+}
+
+.principal-raw {
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .ua-block {
@@ -145,5 +211,38 @@ defineEmits<{
 
 .subject-summary {
   margin-bottom: var(--space-3);
+}
+
+.subject-events-table {
+  width: 100%;
+  font-size: 12px;
+}
+
+.subject-events-table :deep(.el-table__cell) {
+  padding: 6px 4px;
+}
+
+.subject-events-table :deep(.cell) {
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.compact-event-tag {
+  font-size: 11px;
+  height: 22px;
+  line-height: 20px;
+  padding: 0 6px;
+}
+
+.event-time-nowrap {
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.subject-events-pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-3);
 }
 </style>

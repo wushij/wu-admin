@@ -47,6 +47,7 @@ public class OnlineUserController {
                 ExportScope.fromParam(scope), pageNo, pageSize);
     }
 
+    @Log(title = "在线用户", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "强退用户")
     @DeleteMapping("/{userId}")
     @RequirePermission("monitor:online:forceLogout")

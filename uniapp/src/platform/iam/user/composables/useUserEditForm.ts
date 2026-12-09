@@ -9,6 +9,7 @@ import type { RoleVO } from '@/shared/iam/role/types'
 import type { UserVO } from '@/shared/iam/user/types'
 import { logger } from '@/shared/utils/logger'
 import { encryptSm2 } from '@/shared/security/crypto'
+import { toastLocalError } from '@/shared/http/error'
 import { getShallowBackFallback, safeNavigateBack } from '@/shared/nav/stack/navigate-back'
 
 function buildPostLabel(ids: number[], postMap: Map<number, PostVO>) {
@@ -224,6 +225,8 @@ export function useUserEditForm(options?: { backFallback?: string | (() => strin
       setTimeout(() => safeNavigateBack(fallback), 400)
     } catch (e) {
       logger.error(e)
+      // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(e)
     } finally {
       saving.value = false
     }

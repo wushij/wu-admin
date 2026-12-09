@@ -9,6 +9,7 @@ import {
 import { sliderVerifyToRequest } from '@/platform/iam/auth/types'
 import type { SliderVerifyPayload } from '@/platform/iam/auth/types'
 import { encryptPasswordForTransport } from '@/shared/security/password-crypto'
+import { toastLocalError } from '@/shared/http/axiosError'
 
 /** 口令统一走 SM2 传输加密，与服务端 sm2EncryptEnabled 联动 */
 function encryptPassword(plain: string): string {
@@ -243,7 +244,7 @@ export function useProfileSecurity(
       ElMessage.success('密码已通过邮箱验证成功重置，请妥善保管新密码')
       resetEmailPwdForm()
       securityMode.value = 'password'
-    } catch { /* request 拦截器已提示 */ }
+    } catch (error) { toastLocalError(error) }
     finally { savingEmailPwd.value = false }
   }
 
@@ -271,7 +272,7 @@ export function useProfileSecurity(
         await sendProfileMobileBindSmsCode({ mobile: getInfoForm().bindMobile.trim(), ...slider })
         ElMessage.success('验证码已发送')
         startBindSmsCountdown()
-      } catch { /* request 拦截器已提示 */ }
+      } catch (error) { toastLocalError(error) }
       finally { sendingBindSmsCode.value = false }
       return
     }
@@ -280,7 +281,7 @@ export function useProfileSecurity(
       await sendProfilePasswordSmsCode(slider)
       ElMessage.success('验证码已发送')
       startSmsCountdown()
-    } catch { /* request 拦截器已提示 */ }
+    } catch (error) { toastLocalError(error) }
     finally { sendingSmsCode.value = false }
   }
 
@@ -296,7 +297,7 @@ export function useProfileSecurity(
       ElMessage.success(getHasBoundMobile() ? '手机号已更换' : '手机号已绑定')
       if (onSuccess) onSuccess()
       await reloadProfile()
-    } catch { /* request 拦截器已提示 */ }
+    } catch (error) { toastLocalError(error) }
     finally { bindingMobile.value = false }
   }
 
@@ -312,6 +313,9 @@ export function useProfileSecurity(
       })
       ElMessage.success('密码修改成功，请妥善保管新密码')
       resetPwdForm()
+    } catch (error) {
+      // 网络错误已由拦截器统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(error)
     } finally { savingPwd.value = false }
   }
 
@@ -328,7 +332,7 @@ export function useProfileSecurity(
       ElMessage.success('密码已重置，请使用新密码登录')
       resetSmsPwdForm()
       securityMode.value = 'password'
-    } catch { /* request 拦截器已提示 */ }
+    } catch (error) { toastLocalError(error) }
     finally { savingSmsPwd.value = false }
   }
 

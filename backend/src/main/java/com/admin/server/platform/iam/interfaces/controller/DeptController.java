@@ -95,6 +95,7 @@ public class DeptController {
     }
 
     @PutMapping("/update-status")
+    @Log(title = "部门管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "更新部门状态")
     @RequirePermission("system:dept:update")
     public CommonResult<Boolean> updateStatus(@RequestParam Long id, @RequestParam Integer status) {
@@ -113,6 +114,7 @@ public class DeptController {
     }
 
     @PutMapping("/restore")
+    @Log(title = "部门管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复部门")
     @RequirePermission(value = "system:dept:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
     public CommonResult<Boolean> restore(@RequestParam Long id) {
@@ -121,6 +123,7 @@ public class DeptController {
     }
 
     @DeleteMapping("/delete-permanent")
+    @Log(title = "部门管理", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除部门")
     @RequirePermission(value = "system:dept:delete", type = RequirePermission.Type.RECYCLE_DELETE)
     public CommonResult<Boolean> deletePermanent(@RequestParam Long id) {

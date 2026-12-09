@@ -44,4 +44,25 @@ class SecurityPathRulesTest {
         assertTrue(SecurityPathRules.isPermitAll("POST", "/pay/notify/alipay"));
         assertFalse(SecurityPathRules.isPermitAll("GET", "/system/user/page"));
     }
+
+    @Test
+    @DisplayName("normalizePath：规范化双斜杠、矩阵参数与百分号编码路径穿越")
+    void normalizePathSanitizesTricks() {
+        org.junit.jupiter.api.Assertions.assertEquals("/api/auth/login",
+                SecurityPathRules.normalizePath("//api//auth/login;jsessionid=123"));
+        org.junit.jupiter.api.Assertions.assertEquals("/api/system/internal/debug",
+                SecurityPathRules.normalizePath("/api/system/foo/%2e%2e/internal/debug"));
+    }
+
+    @Test
+    @DisplayName("isAuthenticatedAuthPath：精准覆盖需要登录态的认证端点")
+    void authenticatedAuthPathsDetected() {
+        assertTrue(SecurityPathRules.isAuthenticatedAuthPath("/auth/info"));
+        assertTrue(SecurityPathRules.isAuthenticatedAuthPath("/api/auth/ws-ticket"));
+        assertTrue(SecurityPathRules.isAuthenticatedAuthPath("/auth/session-sign-init"));
+        assertTrue(SecurityPathRules.isAuthenticatedAuthPath("/api/auth/session-sign-init"));
+        assertTrue(SecurityPathRules.isAuthenticatedAuthPath("/auth/profile/password"));
+        assertFalse(SecurityPathRules.isAuthenticatedAuthPath("/auth/login"));
+        assertFalse(SecurityPathRules.isAuthenticatedAuthPath("/auth/slider-verify"));
+    }
 }

@@ -577,6 +577,22 @@ public class SystemConfigHelper implements com.admin.server.platform.config.api.
         return Math.max(2, Math.min(n, 100));
     }
 
+    /** 404 路径扫描阈值：60 秒内不同 404 路径数达到该值判定为目录/漏洞扫描，默认 15 */
+    public int getRiskPathScanThreshold() {
+        int n = getGroupJson(GROUP_SECURITY).getInt("riskPathScanThreshold", 15);
+        return Math.max(5, Math.min(n, 200));
+    }
+
+    /** 风控 IP/CIDR 白名单（逗号或换行分隔），为空表示未配置 */
+    public String getRiskIpWhitelist() {
+        return StrUtil.trimToEmpty(getGroupJson(GROUP_SECURITY).getStr("riskIpWhitelist", ""));
+    }
+
+    /** 自定义爬虫/扫描器 UA 关键字（逗号或换行分隔），叠加于内置指纹库 */
+    public String getRiskCustomUaKeywords() {
+        return StrUtil.trimToEmpty(getGroupJson(GROUP_SECURITY).getStr("riskCustomUaKeywords", ""));
+    }
+
     /** 蜜罐诱捕总开关，默认关闭：蜜罐路径匿名可达，上线前必须确认该前缀下没有真实接口 */
     public boolean isHoneypotEnabled() {
         return getGroupJson(GROUP_SECURITY).getBool("honeypotEnabled", false);

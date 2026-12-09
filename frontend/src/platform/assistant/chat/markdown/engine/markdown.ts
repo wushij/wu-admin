@@ -1639,7 +1639,10 @@ function renderCodeBlock(code: string, declaredLang: string, enableMermaid = tru
     return buildMermaidWrapper(code);
   }
 
-  const highlightAllowed = getStoredPreference('codeHighlightEnabled', true);
+  /** 限制单次代码高亮最大字符数（20KB），防止 CVE-2026-133937 等高亮语法 ReDoS 导致页面卡死 */
+  const MAX_HIGHLIGHT_CODE_LENGTH = 20_000;
+  const highlightAllowed =
+    getStoredPreference('codeHighlightEnabled', true) && code.length <= MAX_HIGHLIGHT_CODE_LENGTH;
   let highlighted: string;
   if (highlightAllowed && lang && hljs.getLanguage(lang)) {
     try {
@@ -1647,13 +1650,8 @@ function renderCodeBlock(code: string, declaredLang: string, enableMermaid = tru
     } catch {
       highlighted = mdInstance().utils.escapeHtml(code);
     }
-  } else if (highlightAllowed) {
-    try {
-      highlighted = hljs.highlightAuto(code).value;
-    } catch {
-      highlighted = mdInstance().utils.escapeHtml(code);
-    }
   } else {
+    // 未显式匹配到受支持语言或超出长度上限时禁用 highlightAuto，直接转义为纯文本
     highlighted = mdInstance().utils.escapeHtml(code);
   }
 

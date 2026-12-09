@@ -92,6 +92,7 @@ public class RoleController {
         return CommonResult.success(BeanMappingUtils.copyPageProperties(page, RoleRespVO.class));
     }
 
+    @Log(title = "角色管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "恢复角色")
     @PutMapping("/restore")
     @RequirePermission(value = "system:role:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
@@ -100,6 +101,7 @@ public class RoleController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "角色管理", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "彻底删除角色")
     @DeleteMapping("/delete-permanent")
     @RequirePermission(value = "system:role:delete", type = RequirePermission.Type.RECYCLE_DELETE)
@@ -124,6 +126,7 @@ public class RoleController {
         return CommonResult.success(true);
     }
 
+    @Log(title = "角色管理", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "更新角色状态")
     @PutMapping("/update-status")
     @RequirePermission("system:role:update")

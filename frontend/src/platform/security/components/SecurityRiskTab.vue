@@ -5,13 +5,13 @@
         <el-form-item label="主体">
           <el-input
             v-model="riskQuery.keyword"
-            placeholder="用户名 / 昵称 / ID / IP"
+            placeholder="用户名 / IP"
             clearable
-            style="width: 170px"
+            style="width: 140px"
           />
         </el-form-item>
         <el-form-item label="风险等级">
-          <el-select v-model="riskQuery.level" placeholder="全部等级" clearable style="width: 150px">
+          <el-select v-model="riskQuery.level" placeholder="全部等级" clearable style="width: 130px">
             <el-option label="关注 (1)" :value="1" />
             <el-option label="警告 (2)" :value="2" />
             <el-option label="挑战 (3)" :value="3" />
@@ -20,7 +20,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="封禁状态">
-          <el-select v-model="riskQuery.blocked" placeholder="全部" clearable style="width: 115px">
+          <el-select v-model="riskQuery.blocked" placeholder="全部" clearable style="width: 95px">
             <el-option label="已封禁" :value="true" />
             <el-option label="未封禁" :value="false" />
           </el-select>
@@ -58,7 +58,6 @@
                   {{ row.nickname ? `${row.nickname} (${row.username})` : row.username }}
                 </span>
                 <span v-else class="font-mono font-bold">{{ row.principal }}</span>
-                <span class="principal-id-badge">ID: {{ row.principalId }}</span>
               </template>
               <template v-else>
                 <span class="font-mono font-bold">{{ row.principalId || row.principal }}</span>
@@ -74,8 +73,8 @@
         <template #default="{ row }">
           <div class="risk-progress-wrap">
             <el-progress
-              :percentage="Math.min(100, Math.round((row.riskScore / 120) * 100))"
-              :status="row.riskLevel >= 4 ? 'exception' : row.riskLevel >= 2 ? 'warning' : ''"
+              :percentage="Math.min(100, Math.round((row.riskScore / Math.max(1, banScore)) * 100))"
+              :status="row.blocked || row.riskLevel >= 4 ? 'exception' : row.riskLevel >= 2 ? 'warning' : ''"
               :stroke-width="8"
             />
             <span class="risk-score-text motion-tabular">
@@ -88,7 +87,7 @@
         <template #default="{ row }"><span class="motion-tabular">{{ row.eventCount }} 次</span></template>
       </el-table-column>
       <el-table-column prop="lastEventTime" label="最近触发" width="170" align="center">
-        <template #default="{ row }">{{ row.lastEventTime || '-' }}</template>
+        <template #default="{ row }">{{ formatDateTimeDisplay(row.lastEventTime) }}</template>
       </el-table-column>
       <el-table-column label="封禁状态" width="180" align="center">
         <template #default="{ row }">
@@ -101,11 +100,11 @@
       <el-table-column label="操作" width="210" fixed="right" align="center">
         <template #default="{ row }">
           <div class="action-buttons">
-            <el-button type="primary" link size="small" @click="$emit('showEvents', row)">事件</el-button>
+            <el-button type="primary" plain size="small" @click="$emit('showEvents', row)">事件</el-button>
             <el-button
               v-if="row.blocked"
               type="success"
-              link
+              plain
               size="small"
               v-permission="'system:security:unblock'"
               @click="$emit('unblock', row.principal, row)"
@@ -115,7 +114,7 @@
             <el-button
               v-else
               type="danger"
-              link
+              plain
               size="small"
               v-permission="'system:security:block'"
               @click="$emit('blockIp', row.principal)"
@@ -151,15 +150,19 @@
 import { Search, Refresh, RefreshRight, Plus } from '@element-plus/icons-vue'
 import EmptyState from '@/shared/ui/primitives/EmptyState.vue'
 import type { RiskSubjectPageQuery, RiskSubjectVO } from '@/platform/security/api'
-import { formatRemainingSeconds } from '../utils/securityLogFormatters'
+import { formatRemainingSeconds, formatDateTimeDisplay } from '../utils/securityLogFormatters'
 
 const riskQuery = defineModel<RiskSubjectPageQuery>('riskQuery', { required: true })
 
-defineProps<{
-  riskList: RiskSubjectVO[]
-  loading: boolean
-  total: number
-}>()
+withDefaults(
+  defineProps<{
+    riskList: RiskSubjectVO[]
+    loading: boolean
+    total: number
+    banScore?: number
+  }>(),
+  { banScore: 120 },
+)
 
 defineEmits<{
   query: []
@@ -234,20 +237,26 @@ defineEmits<{
   margin-right: 2px;
 }
 
-.principal-id-badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border-subtle);
-  color: var(--color-text-secondary);
-}
-
 .principal-ip {
   margin-top: 4px;
   font-size: 12px;
   color: var(--color-text-secondary);
+}
+
+.action-buttons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 4px;
+}
+
+/* 操作列紧凑胶囊按钮：收窄内边距，保证按钮同行不换行 */
+.action-buttons :deep(.el-button) {
+  margin-left: 0;
+  padding: 0 8px;
+  height: 24px;
+  font-size: 11px;
 }
 </style>

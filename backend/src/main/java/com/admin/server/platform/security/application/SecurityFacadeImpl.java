@@ -16,11 +16,14 @@ public class SecurityFacadeImpl implements SecurityFacade {
 
     private final AntiBotRiskService antiBotRiskService;
     private final SecurityEventService securityEventService;
+    private final com.admin.server.platform.config.api.SecurityConfigPort securityConfigPort;
 
     public SecurityFacadeImpl(@Lazy AntiBotRiskService antiBotRiskService,
-                              SecurityEventService securityEventService) {
+                              SecurityEventService securityEventService,
+                              com.admin.server.platform.config.api.SecurityConfigPort securityConfigPort) {
         this.antiBotRiskService = antiBotRiskService;
         this.securityEventService = securityEventService;
+        this.securityConfigPort = securityConfigPort;
     }
 
     @Override
@@ -37,6 +40,15 @@ public class SecurityFacadeImpl implements SecurityFacade {
     @Override
     public boolean isBlocked(String ip) {
         return antiBotRiskService.isBlocked(ip);
+    }
+
+    @Override
+    public boolean isPrincipalBlocked(String principal) {
+        if (securityConfigPort != null && !securityConfigPort.isRiskEnabled()) {
+            return false;
+        }
+        return antiBotRiskService.isBlocked(
+                com.admin.server.framework.security.core.RiskPrincipal.normalize(principal, null));
     }
 
     @Override

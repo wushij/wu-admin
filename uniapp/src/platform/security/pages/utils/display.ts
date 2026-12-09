@@ -19,13 +19,22 @@ export const extraEventTypeOptions: SecurityFilterOption<string>[] = [
   { label: '自动封禁', value: 'RISK_BLOCK' },
   { label: '越权探测', value: 'PERMISSION_DENIED' },
   { label: '签名篡改', value: 'SIGN_FAIL' },
+  { label: '密文篡改', value: 'CRYPTO_TAMPER' },
+  { label: '明文降级', value: 'CRYPTO_DOWNGRADE' },
+  { label: 'CSRF 拦截', value: 'CSRF_BLOCK' },
+  { label: '触发限流', value: 'RATE_LIMIT' },
+  { label: '404 扫描', value: 'PATH_SCAN' },
   { label: '登录失败', value: 'LOGIN_FAIL' },
-  { label: '滑块失败', value: 'CAPTCHA_FAIL' },
+  { label: '验证码失败', value: 'CAPTCHA_FAIL' },
+  { label: '滑块连续失败', value: 'CAPTCHA_ABUSE' },
+  { label: '验证码爆破', value: 'CODE_BRUTE_FORCE' },
   { label: '时间戳超窗', value: 'TIMESTAMP_INVALID' },
   { label: '超大请求体', value: 'BODY_TOO_LARGE' },
   { label: '翻页遍历', value: 'PAGE_SCAN' },
   { label: '批量导出', value: 'BULK_EXPORT' },
   { label: '风控挑战', value: 'RISK_CHALLENGE' },
+  { label: '手动封禁', value: 'MANUAL_BLOCK' },
+  { label: '手动解封', value: 'MANUAL_UNBLOCK' },
 ]
 
 /** 风险等级筛选项 */
@@ -74,7 +83,7 @@ export function formatEventTypeName(type: string): string {
     case 'LOGIN_FAIL':
       return '登录失败'
     case 'CAPTCHA_FAIL':
-      return '滑块验证失败'
+      return '验证码失败'
     case 'CAPTCHA_ABUSE':
       return '滑块连续失败'
     case 'PERMISSION_DENIED':
@@ -85,6 +94,22 @@ export function formatEventTypeName(type: string): string {
       return '批量导出'
     case 'RISK_CHALLENGE':
       return '风控挑战'
+    case 'RATE_LIMIT':
+      return '触发限流拦截'
+    case 'CSRF_BLOCK':
+      return 'CSRF 跨站拦截'
+    case 'CRYPTO_TAMPER':
+      return '密文篡改拦截'
+    case 'CRYPTO_DOWNGRADE':
+      return '明文降级拦截'
+    case 'PATH_SCAN':
+      return '404 路径扫描'
+    case 'CODE_BRUTE_FORCE':
+      return '验证码爆破'
+    case 'MANUAL_BLOCK':
+      return '手动封禁主体'
+    case 'MANUAL_UNBLOCK':
+      return '手动解除封禁'
     default:
       return type || '未知事件'
   }
@@ -96,10 +121,12 @@ export function eventTypeTone(type: string): 'warning' | 'danger' | 'primary' | 
     case 'UA_BLOCK':
     case 'CAPTCHA_FAIL':
     case 'LOGIN_FAIL':
+    case 'RATE_LIMIT':
       return 'warning'
     case 'TIMESTAMP_INVALID':
     case 'BODY_TOO_LARGE':
     case 'RISK_CHALLENGE':
+    case 'MANUAL_UNBLOCK':
       return 'primary'
     default:
       return 'danger'
@@ -116,7 +143,7 @@ export function formatAction(action: string): string {
     case 'WARNING':
       return '安全告警'
     case 'BLOCKED':
-      return '已阻断(403)'
+      return '已拦截(阻断)'
     default:
       return action || '未知'
   }

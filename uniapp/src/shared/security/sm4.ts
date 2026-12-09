@@ -407,15 +407,22 @@ export function generateRandomBytes(length: number): Uint8Array {
     return bytes
   }
 
-  // 微信小程序部分基础库提供 wx.getRandomValues；不存在时再走兜底
+  // 兼容部分小程序老运行时同步 getRandomValues；注意新版微信 wx.getRandomValues 为异步回调，
+  // 需 try/catch 保护并校验结果非全 0，否则安静回退下方的熵源填充。
   const wxApi = typeof globalThis !== 'undefined'
     ? (globalThis as {
         wx?: { getRandomValues?: (array: Uint8Array) => void }
       }).wx
     : undefined
   if (wxApi && typeof wxApi.getRandomValues === 'function') {
-    wxApi.getRandomValues(bytes)
-    return bytes
+    try {
+      wxApi.getRandomValues(bytes)
+      if (bytes.some((b) => b !== 0)) {
+        return bytes
+      }
+    } catch {
+      /* 异步签名或旧基础库不兼容时回退兜底 */
+    }
   }
 
   // 最后兜底：混合时间、单调计数器与 Math.random。

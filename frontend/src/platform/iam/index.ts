@@ -6,6 +6,7 @@
  */
 export { default as DictSelect } from './dict/components/DictSelect.vue'
 export { default as DictTag } from './dict/components/DictTag.vue'
+export { default as SliderCaptcha } from './auth/components/captcha/SliderCaptcha.vue'
 export { useDict, preloadDicts, getDictDefaultValue } from './dict/composables/useDict'
 export { DICT_TYPE, COMMON_DICT_TYPES } from './dict/constants/dict'
 

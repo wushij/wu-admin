@@ -70,7 +70,8 @@ const { currentTime, greetingMessage } = useDashboardClock()
 
 onMounted(async () => {
   if (userStore.isLoggedIn) {
-    await userStore.refreshUserStore().catch(() => {})
+    // 登录成功或路由守卫已拉取过用户信息时直接复用，避免进入工作台再发一次 /auth/info
+    await userStore.ensureUserLoaded().catch(() => {})
   }
   initDashboard()
 })

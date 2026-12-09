@@ -32,16 +32,42 @@ public class CacheMonitorServiceImpl implements CacheMonitorService {
 
     private static final int MAX_SCAN_LIMIT = 500;
 
-    /** 禁止通过监控页删除的关键缓存前缀（会话、认证、系统配置等） */
+    /**
+     * 严禁监控页扫描、查看或删除的高敏安全缓存前缀。
+     * <p>涵盖会话令牌、客户端临时加解密/签名密钥、SM2 运行时私钥、防重放 Nonce、
+     * 系统全量配置缓存（含支付私钥与云 AK/SK）、验证码与支付回调防重放键，
+     * 防止具备缓存只读权限的账号绕过业务脱敏直接拖取核心凭据。</p>
+     */
+    private static final List<String> SENSITIVE_KEY_PREFIXES = List.of(
+            "Authorization:",
+            "satoken:",
+            "security:",
+            "cache:sys:config:",
+            "captcha:",
+            "sms:",
+            "email:",
+            "auth:",
+            "pay:notify:",
+            "oauth:"
+    );
+
+    /** 禁止通过监控页删除的系统关键缓存前缀（除高敏前缀外，另保护基础业务缓存与访问日志队列） */
     private static final List<String> PROTECTED_KEY_PREFIXES = List.of(
             "Authorization:",
             "satoken:",
+            "security:",
+            "cache:sys:",
             "captcha:",
             "sms:",
+            "email:",
             "auth:",
-            "cache:sys:",
+            "pay:notify:",
+            "oauth:",
             "api:access:log:"
     );
+
+    /** 单次扫描允许遍历的底层 Redis 键上限，避免全库均为敏感键时出现长时间空转 */
+    private static final int MAX_UNDERLYING_SCAN_COUNT = 10_000;
 
     /** 上次采样的 keyspace 计数，用于计算周期命中率 */
     private final AtomicLong lastKeyspaceHits = new AtomicLong(-1);
@@ -135,14 +161,24 @@ public class CacheMonitorServiceImpl implements CacheMonitorService {
 
         List<String> keys = new ArrayList<>();
         boolean truncated = false;
+        int scanned = 0;
         ScanOptions options = ScanOptions.scanOptions().match(match).count(100).build();
         try (Cursor<String> cursor = stringRedisTemplate.scan(options)) {
             while (cursor.hasNext()) {
+                scanned++;
+                if (scanned > MAX_UNDERLYING_SCAN_COUNT) {
+                    truncated = true;
+                    break;
+                }
+                String nextKey = cursor.next();
+                if (isSensitiveKey(nextKey)) {
+                    continue;
+                }
                 if (keys.size() >= cap) {
                     truncated = true;
                     break;
                 }
-                keys.add(cursor.next());
+                keys.add(nextKey);
             }
         }
         keys.sort(Comparator.naturalOrder());
@@ -163,6 +199,7 @@ public class CacheMonitorServiceImpl implements CacheMonitorService {
             throw new BusinessException(400, "键名不能为空");
         }
         String cacheKey = Objects.requireNonNull(key.trim());
+        assertReadable(cacheKey);
         DataType dataType = stringRedisTemplate.type(cacheKey);
         if (dataType == null || DataType.NONE.equals(dataType)) {
             throw new BusinessException(404, "缓存键不存在");
@@ -188,6 +225,25 @@ public class CacheMonitorServiceImpl implements CacheMonitorService {
         Boolean deleted = stringRedisTemplate.delete(key);
         if (!Boolean.TRUE.equals(deleted)) {
             throw new BusinessException(404, "缓存键不存在或已被删除");
+        }
+    }
+
+    private boolean isSensitiveKey(String key) {
+        if (!StringUtils.hasText(key)) {
+            return false;
+        }
+        String normalized = key.trim();
+        for (String prefix : SENSITIVE_KEY_PREFIXES) {
+            if (normalized.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void assertReadable(String key) {
+        if (isSensitiveKey(key)) {
+            throw new BusinessException(403, "不允许通过缓存监控读取受保护的安全缓存键");
         }
     }
 

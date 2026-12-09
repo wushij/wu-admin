@@ -1,4 +1,12 @@
-/** 登录页「记住我」本地凭据（仅前端，勿在公共设备使用） */
+/**
+ * 登录页「记住我」本地凭据（仅前端，勿在公共设备使用）。
+ *
+ * <p>只保存账号或手机号，**不保存口令**。此前实现把口令做一次 Base64 编码
+ * 就写进 localStorage，而 Base64 不是加密，任何能执行脚本的攻击者
+ * 都能直接还原出明文口令。「记住我」的体验因此收敛为「回填账号」，
+ * 口令必须每次手动输入；若确实需要免密登录，应实现服务端的长期令牌，
+ * 而不是把口令留在浏览器里。</p>
+ */
 export const LOGIN_REMEMBER_STORAGE_KEY = 'login-remember'
 
 export type LoginRememberMode = 'account' | 'sms'
@@ -7,24 +15,7 @@ export interface LoginRememberPayload {
   mode: LoginRememberMode
   rememberMe: true
   username?: string
-  password?: string
   phone?: string
-}
-
-function encodeText(value: string): string {
-  try {
-    return btoa(encodeURIComponent(value))
-  } catch {
-    return value
-  }
-}
-
-function decodeText(value: string): string {
-  try {
-    return decodeURIComponent(atob(value))
-  } catch {
-    return value
-  }
 }
 
 export function loadLoginRemember(): LoginRememberPayload | null {
@@ -35,8 +26,8 @@ export function loadLoginRemember(): LoginRememberPayload | null {
       mode?: LoginRememberMode
       rememberMe?: boolean
       username?: string
-      password?: string
       phone?: string
+      password?: string
       passwordEnc?: string
     }
     if (parsed.rememberMe !== true || !parsed.mode) return null
@@ -46,10 +37,9 @@ export function loadLoginRemember(): LoginRememberPayload | null {
     }
     if (parsed.username) payload.username = parsed.username
     if (parsed.phone) payload.phone = parsed.phone
-    if (parsed.passwordEnc) {
-      payload.password = decodeText(parsed.passwordEnc)
-    } else if (parsed.password) {
-      payload.password = parsed.password
+    // 历史版本曾把口令写进本地存储：一旦读到就立刻重写，把口令从浏览器里抹掉
+    if (parsed.passwordEnc || parsed.password) {
+      saveLoginRemember(payload)
     }
     return payload
   } catch {
@@ -64,7 +54,6 @@ export function saveLoginRemember(payload: LoginRememberPayload): void {
   }
   if (payload.username) stored.username = payload.username
   if (payload.phone) stored.phone = payload.phone
-  if (payload.password) stored.passwordEnc = encodeText(payload.password)
   localStorage.setItem(LOGIN_REMEMBER_STORAGE_KEY, JSON.stringify(stored))
 }
 

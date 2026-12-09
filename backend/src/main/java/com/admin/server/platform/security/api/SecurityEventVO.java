@@ -18,6 +18,14 @@ public class SecurityEventVO extends BaseVO {
 
     private String eventType;
     private String principal;
+    /**
+     * 登录账号（主体为 user 时由用户中心批量回填，便于运营直接识别账号）
+     */
+    private String username;
+    /**
+     * 用户昵称（主体为 user 时由用户中心批量回填）
+     */
+    private String nickname;
     private String ipaddr;
     private String requestUri;
     private String requestMethod;

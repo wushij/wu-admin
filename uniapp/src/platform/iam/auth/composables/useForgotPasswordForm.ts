@@ -1,11 +1,12 @@
 import { ref, reactive, onUnmounted } from 'vue'
 import { checkForgotPassword, sendForgotPasswordSmsCode, resetForgotPassword } from '@/platform/iam/auth/api'
-import { getConfig } from '@/shared/site/api'
+import { useAppStore } from '@/shared/site/app.store'
 import { sliderVerifyToRequest } from '@/platform/iam/shared/slider-captcha'
 import type { SliderVerifyPayload } from '@/platform/iam/shared/slider-captcha'
 import { navigateToLogin } from '@/platform/iam/auth/utils/auth-route'
 import { logger } from '@/shared/utils/logger'
 import { encryptSm2 } from '@/shared/security/crypto'
+import { toastLocalError } from '@/shared/http/error'
 import { showAuthToast } from '@/platform/iam/auth/composables/useAuthToast'
 
 type ForgotStep = 1 | 2 | 3
@@ -32,8 +33,10 @@ export function useForgotPasswordForm() {
 
   async function loadConfig() {
     try {
-      const res = await getConfig()
-      minPwdLen.value = res.data?.register?.minPasswordLength || 6
+      // 复用 app store 已加载的公开配置，避免找回密码页再发一次 /auth/config
+      const appStore = useAppStore()
+      await appStore.ensurePublicConfigLoaded()
+      minPwdLen.value = appStore.publicConfig?.register?.minPasswordLength || 6
     } catch {
       /* 使用默认值 */
     }
@@ -135,27 +138,11 @@ export function useForgotPasswordForm() {
       }, 780)
     } catch (e) {
       logger.error(e)
+      // 网络错误已由 http 层统一提示；本地错误（如口令加密失败）在这里补提示
+      toastLocalError(e)
     } finally {
       loading.value = false
     }
-  }
-
-  function goBack() {
-    if (step.value === 1) {
-      uni.navigateBack({
-        fail: () => navigateToLogin(),
-      })
-      return
-    }
-    if (step.value === 3) {
-      step.value = 2
-      form.newPassword = ''
-      form.confirmPassword = ''
-      return
-    }
-    step.value = 1
-    form.smsCode = ''
-    maskedMobile.value = ''
   }
 
   onUnmounted(() => {
@@ -179,6 +166,5 @@ export function useForgotPasswordForm() {
     onSliderSuccess,
     submitSmsStep,
     submitReset,
-    goBack,
   }
 }

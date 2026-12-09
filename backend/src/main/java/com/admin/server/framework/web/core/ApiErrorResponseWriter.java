@@ -25,6 +25,7 @@ public class ApiErrorResponseWriter {
         response.setStatus(code);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        AiComplianceHeaders.applySecurityBlockHeaders(response, code);
         objectMapper.writeValue(response.getOutputStream(), CommonResult.error(code, message));
     }
 }

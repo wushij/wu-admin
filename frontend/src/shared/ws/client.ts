@@ -1,5 +1,6 @@
 import { getClientId, getSecurityConfig } from '@/shared/security/security-config'
 import { decryptSm4, encryptSm4 } from '@/shared/security/crypto'
+import request from '@/shared/http/request'
 
 export type WsMessageType = 'notice' | 'chat' | 'groupChat' | 'groupAnnouncement' | 'typing' | 'presence' | 'ping' | 'pong' | string
 
@@ -36,6 +37,7 @@ type WsHandler = (msg: WsPushMessage) => void
 const ENVELOPE_ENC = 'SM4-GCM'
 
 let ws: WebSocket | null = null
+let connecting = false
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let reconnectAttempts = 0
@@ -48,30 +50,45 @@ let keyWaitAttempts = 0
 let sessionSm4Key: string | null = null
 const handlers = new Set<WsHandler>()
 
-function getWsUrl(): string {
+function getWsUrl(ticket?: string): string {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-  // 开发环境直连后端 8080：Vite 的 WS 代理会丢失 clientId 查询参数，
-  // 导致服务端握手拿不到会话密钥、消息退化为明文。生产环境仍走同源 Nginx 代理。
+  // 开发环境直连后端 8080：Vite 的 WS 代理会丢失查询参数；生产环境仍走同源 Nginx 代理。
   const base = import.meta.env.DEV
     ? `${proto}://${location.hostname}:8080/api/ws/message`
     : `${proto}://${location.host}/api/ws/message`
+  const params: string[] = []
   const clientId = getClientId()
-  return clientId ? `${base}?clientId=${encodeURIComponent(clientId)}` : base
+  if (clientId) params.push(`clientId=${encodeURIComponent(clientId)}`)
+  if (ticket) params.push(`ticket=${encodeURIComponent(ticket)}`)
+  return params.length ? `${base}?${params.join('&')}` : base
 }
 
-/** 解析入站消息：信封消息解密；明文原样返回；信封解密失败返回 null（丢弃） */
+/** 申请 30 秒一次性 WS 握手票据（失败返回 undefined，同源场景可回退 HttpOnly Cookie） */
+async function fetchWsTicket(): Promise<string | undefined> {
+  try {
+    const res = await request.post<{ ticket?: string }>('/auth/ws-ticket')
+    return res?.data?.ticket || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** 解析入站消息：加密连接下拒绝未加密明文帧（防降级）；信封解密失败返回 null（丢弃） */
 function decodeIncoming(raw: string): string | null {
   if (!raw) return raw
   const trimmed = raw.trim()
-  if (!trimmed.startsWith('{')) return raw
+  if (!trimmed.startsWith('{')) {
+    return sessionSm4Key ? null : raw
+  }
   let parsed: { enc?: string; data?: string }
   try {
     parsed = JSON.parse(trimmed)
   } catch {
-    // 非合法 JSON，交给上层按原逻辑处理
-    return raw
+    return sessionSm4Key ? null : raw
   }
-  if (parsed?.enc !== ENVELOPE_ENC) return raw
+  if (parsed?.enc !== ENVELOPE_ENC) {
+    return sessionSm4Key ? null : raw
+  }
   if (!sessionSm4Key) return null
   try {
     return decryptSm4(String(parsed.data || ''), sessionSm4Key)
@@ -80,19 +97,19 @@ function decodeIncoming(raw: string): string | null {
   }
 }
 
-/** 组装出站消息：有会话密钥时加密为信封，否则明文 */
-function encodeOutgoing(payload: Record<string, unknown>): string {
+/** 组装出站消息：有会话密钥时加密为信封，加密失败返回 null 丢弃帧，绝不明文降级 */
+function encodeOutgoing(payload: Record<string, unknown>): string | null {
   const json = JSON.stringify(payload)
   if (!sessionSm4Key) return json
   try {
     return JSON.stringify({ enc: ENVELOPE_ENC, data: encryptSm4(json, sessionSm4Key) })
   } catch {
-    return json
+    return null
   }
 }
 
 export function connectMessageWebSocket(): void {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+  if (connecting || (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))) {
     return
   }
 
@@ -108,39 +125,54 @@ export function connectMessageWebSocket(): void {
     reconnectTimer = setTimeout(() => connectMessageWebSocket(), 500)
     return
   }
+  if (encryptRequired && !currentKey) {
+    // 强制加密模式下禁止无密钥降级建连
+    return
+  }
   keyWaitAttempts = 0
+  connecting = true
 
-  // 连接建立时固定密钥，避免连接期间安全配置续期导致两端密钥错配
-  sessionSm4Key = currentKey
-  ws = new WebSocket(getWsUrl())
+  void fetchWsTicket().then((ticket) => {
+    if (!connecting) return
+    connecting = false
 
-  ws.onopen = () => {
-    reconnectAttempts = 0
-    startHeartbeat()
-  }
-
-  ws.onmessage = (ev: MessageEvent) => {
-    const plain = decodeIncoming(ev.data as string)
-    if (!plain) return
-    try {
-      const data = JSON.parse(plain) as WsPushMessage
-      handlers.forEach((fn) => fn(data))
-    } catch {
-      /* ignore malformed payload */
+    // 建连瞬间再取一次当前有效密钥，确保与后端 Redis 保持一致
+    const latestKey = getSecurityConfig().sm4Key || currentKey
+    if (encryptRequired && !latestKey) {
+      return
     }
-  }
+    sessionSm4Key = latestKey
+    ws = new WebSocket(getWsUrl(ticket))
 
-  ws.onclose = () => {
-    stopHeartbeat()
-    scheduleReconnect()
-  }
+    ws.onopen = () => {
+      reconnectAttempts = 0
+      startHeartbeat()
+    }
 
-  ws.onerror = () => {
-    ws?.close()
-  }
+    ws.onmessage = (ev: MessageEvent) => {
+      const plain = decodeIncoming(ev.data as string)
+      if (!plain) return
+      try {
+        const data = JSON.parse(plain) as WsPushMessage
+        handlers.forEach((fn) => fn(data))
+      } catch {
+        /* 忽略格式异常消息 */
+      }
+    }
+
+    ws.onclose = () => {
+      stopHeartbeat()
+      scheduleReconnect()
+    }
+
+    ws.onerror = () => {
+      ws?.close()
+    }
+  })
 }
 
 export function disconnectMessageWebSocket(): void {
+  connecting = false
   stopHeartbeat()
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
@@ -161,7 +193,10 @@ export function onMessageWebSocket(handler: WsHandler): () => void {
 /** 客户端通过 WS 发送（如正在输入） */
 export function sendMessageWebSocket(payload: Record<string, unknown>): void {
   if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(encodeOutgoing(payload))
+    const encoded = encodeOutgoing(payload)
+    if (encoded) {
+      ws.send(encoded)
+    }
   }
 }
 
@@ -169,7 +204,10 @@ function startHeartbeat(): void {
   stopHeartbeat()
   heartbeatTimer = setInterval(() => {
     if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(encodeOutgoing({ type: 'ping' }))
+      const encoded = encodeOutgoing({ type: 'ping' })
+      if (encoded) {
+        ws.send(encoded)
+      }
     }
   }, 25000)
 }

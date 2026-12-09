@@ -3,6 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useUserStore } from '@/shared/session/user.store'
 import { getInfo, login, logout as logoutApi } from '@/shared/session/api'
 import { APP_EVENTS, onAppEvent } from '@/shared/contracts/events'
+import { resetSecurityConfig, setSecurityConfig } from '@/shared/security/security-config'
+import http from '@/shared/http/request'
 
 vi.mock('@/shared/session/api', () => ({
   login: vi.fn(),
@@ -14,6 +16,13 @@ describe('useUserStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    resetSecurityConfig()
+    setSecurityConfig({
+      sm3SignEnabled: false,
+      sm2SignEnabled: false,
+      sm4EncryptEnabled: false,
+      sm2EncryptEnabled: false,
+    })
   })
 
   it('loginAction stores user info from response', async () => {
@@ -72,5 +81,39 @@ describe('useUserStore', () => {
     await store.logoutAction()
     expect(logoutApi).toHaveBeenCalled()
     expect(store.isLoggedIn).toBe(false)
+  })
+
+  it('getUserInfo retries transient session-sign-init failure once before failing', async () => {
+    setSecurityConfig({ sm3SignEnabled: true })
+    const postSpy = vi
+      .spyOn(http, 'post')
+      .mockRejectedValueOnce({ response: { status: 502 }, message: 'Bad Gateway' })
+      .mockResolvedValueOnce({ data: { enabled: true, sm3SignKey: 'k1' } } as never)
+    vi.mocked(getInfo).mockResolvedValue({
+      code: 200,
+      data: { userId: 3, username: 'retry', menus: [] },
+    })
+
+    const store = useUserStore()
+    await store.getUserInfo()
+    expect(postSpy).toHaveBeenCalledTimes(2)
+    expect(store.userInfo.username).toBe('retry')
+    postSpy.mockRestore()
+  })
+
+  it('refreshUserStore preserves session on 502 transient error and logs out on 401', async () => {
+    const postSpy = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue({ data: { enabled: false } } as never)
+    const store = useUserStore()
+    store.userInfo = { userId: 1, username: 'keep' }
+    vi.mocked(getInfo).mockRejectedValueOnce({ response: { status: 502 }, message: 'Bad Gateway' })
+    await expect(store.refreshUserStore()).rejects.toBeDefined()
+    expect(store.isLoggedIn).toBe(true)
+
+    vi.mocked(getInfo).mockRejectedValueOnce({ response: { status: 401 }, message: '登录已过期' })
+    await expect(store.refreshUserStore()).rejects.toBeDefined()
+    expect(store.isLoggedIn).toBe(false)
+    postSpy.mockRestore()
   })
 })

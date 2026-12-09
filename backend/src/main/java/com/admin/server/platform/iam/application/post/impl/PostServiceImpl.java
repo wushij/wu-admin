@@ -94,6 +94,7 @@ public class PostServiceImpl extends ServiceImpl<PostMapper, PostDO> implements 
 
     @Override
     public void delete(Long id) {
+        PostDO post = super.getById(id);
         long childCount = count(new LambdaQueryWrapper<PostDO>().eq(PostDO::getParentId, id));
         if (childCount > 0) {
             throw new BusinessException("存在子岗位，无法删除");
@@ -102,6 +103,7 @@ public class PostServiceImpl extends ServiceImpl<PostMapper, PostDO> implements 
         if (userCount > 0) {
             throw new BusinessException("岗位下仍有 " + userCount + " 名关联用户，无法删除");
         }
+        OperLogContext.setAction("删除岗位「" + OperLogContext.displayName(post == null ? null : post.getPostName(), id) + "」");
         removeById(id);
     }
 
@@ -132,6 +134,7 @@ public class PostServiceImpl extends ServiceImpl<PostMapper, PostDO> implements 
 
     @Override
     public void restore(Long id) {
+        OperLogContext.setAction("恢复岗位");
         int rows = baseMapper.restoreById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站岗位不存在");
@@ -140,6 +143,7 @@ public class PostServiceImpl extends ServiceImpl<PostMapper, PostDO> implements 
 
     @Override
     public void deletePermanent(Long id) {
+        OperLogContext.setAction("彻底删除岗位");
         int rows = baseMapper.deletePhysicalById(id);
         if (rows == 0) {
             throw new BusinessException(404, "回收站岗位不存在");

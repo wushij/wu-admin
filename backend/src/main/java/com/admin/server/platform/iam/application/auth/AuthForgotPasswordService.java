@@ -5,22 +5,51 @@ import cn.hutool.core.util.StrUtil;
 import com.admin.server.platform.iam.infrastructure.persistence.po.UserDO;
 import com.admin.server.platform.iam.infrastructure.persistence.mapper.UserMapper;
 import com.admin.server.platform.config.api.AuthConfigPort;
+import com.admin.server.platform.security.api.SecurityFacade;
 import jakarta.annotation.Resource;
 import org.redisson.api.RAtomicLong;
+import org.redisson.api.RSet;
 import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 
 @Service
-@RequiredArgsConstructor
 public class AuthForgotPasswordService {
+
+    /** 同一 IP 在 5 分钟内探测不同找回密码用户名的数量上限，超限即触发防枚举拦截与风控记分 */
+    private static final int MAX_PROBE_USERNAMES_PER_WINDOW = 5;
+    private static final String FORGOT_PROBE_SET_PREFIX = "auth:rl:forgot-probe:";
 
     private final UserMapper userMapper;
     private final AuthConfigPort authConfigPort;
     private final ProfileSmsPasswordService profileSmsPasswordService;
     private final RedissonClient redissonClient;
+    private final SecurityFacade securityFacade;
+
+    @Autowired
+    public AuthForgotPasswordService(UserMapper userMapper,
+                                     AuthConfigPort authConfigPort,
+                                     ProfileSmsPasswordService profileSmsPasswordService,
+                                     RedissonClient redissonClient,
+                                     ObjectProvider<SecurityFacade> securityFacadeProvider) {
+        this.userMapper = userMapper;
+        this.authConfigPort = authConfigPort;
+        this.profileSmsPasswordService = profileSmsPasswordService;
+        this.redissonClient = redissonClient;
+        this.securityFacade = securityFacadeProvider != null ? securityFacadeProvider.getIfAvailable() : null;
+    }
+
+    /** 兼容 4 参构造器 */
+    public AuthForgotPasswordService(UserMapper userMapper,
+                                     AuthConfigPort authConfigPort,
+                                     ProfileSmsPasswordService profileSmsPasswordService,
+                                     RedissonClient redissonClient) {
+        this(userMapper, authConfigPort, profileSmsPasswordService, redissonClient, null);
+    }
 
     public UserDO resolveUser(String username) {
         if (StrUtil.isBlank(username)) {
@@ -31,8 +60,11 @@ public class AuthForgotPasswordService {
     }
 
     public String validateUserForForgot(UserDO user) {
-        if (user == null) {
-            return "用户不存在";
+        if (!authConfigPort.isSmsEnabled()) {
+            return "短信功能未启用，请联系管理员";
+        }
+        if (user == null || (user.getDeleted() != null && user.getDeleted() == 1)) {
+            return "该账号不存在，请检查用户名";
         }
         if ("zhangsan".equalsIgnoreCase(user.getUsername())) {
             return "演示体验账号禁止找回密码";
@@ -41,11 +73,8 @@ public class AuthForgotPasswordService {
         if (statusErr != null) {
             return statusErr;
         }
-        if (!authConfigPort.isSmsEnabled()) {
-            return "短信功能未启用，请联系管理员";
-        }
         if (normalizeMobile(user.getMobile()) == null) {
-            return "该账号未绑定手机号，请联系管理员";
+            return "该账号未绑定手机号，请联系管理员重置密码";
         }
         return null;
     }
@@ -83,6 +112,39 @@ public class AuthForgotPasswordService {
 
     public String rateLimitCheck(String clientIp) {
         return rateLimitByIp(clientIp, "forgot-pwd-check", authConfigPort.getSmsPerIpMinute());
+    }
+
+    /**
+     * 找回密码用户名防枚举检查：统计同一 IP 5 分钟内查询的不重复用户名数量，
+     * 超出上限时拦截并向风控记分（不泄露账号是否存在）。
+     */
+    public String checkAntiEnumProbe(String clientIp, String username) {
+        if (StrUtil.isBlank(clientIp) || StrUtil.isBlank(username)) {
+            return null;
+        }
+        try {
+            String key = FORGOT_PROBE_SET_PREFIX + clientIp.trim();
+            RSet<String> probeSet = redissonClient.getSet(key);
+            if (probeSet == null) {
+                return null;
+            }
+            String cleanUser = username.trim().toLowerCase(java.util.Locale.ROOT);
+            probeSet.add(cleanUser);
+            if (probeSet.size() == 1) {
+                probeSet.expire(Duration.ofMinutes(5));
+            }
+            if (probeSet.size() >= MAX_PROBE_USERNAMES_PER_WINDOW) {
+                if (securityFacade != null) {
+                    securityFacade.addRisk("ip:" + clientIp.trim(), clientIp.trim(), 20,
+                            "CODE_BRUTE_FORCE", "BLOCKED", "/auth/forgot-password/check", "POST", "",
+                            "找回密码接口高频枚举不同用户名（5 分钟内 " + probeSet.size() + " 个）");
+                }
+                return "查询过于频繁，请 5 分钟后再试";
+            }
+        } catch (Exception ignored) {
+            // Redis 故障不影响正常找回密码校验
+        }
+        return null;
     }
 
     private String checkUserStatus(UserDO user) {

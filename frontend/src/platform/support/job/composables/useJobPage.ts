@@ -473,7 +473,7 @@ export function useJobPage(chartRefs: {
     await openAlertDialog({
       title: '清空全部调度日志',
       targetName: scoped ? `全部任务日志（不仅限 ${scoped}）` : '全部定时任务调度日志',
-      message: '清空后所有任务的调度日志将移入回收站或清理，确定继续执行？',
+      message: '清空后所有任务的调度日志将被永久删除且无法恢复，确定继续执行？',
       severity: 'irreversible',
       confirmText: '清空全部日志',
       onConfirm: async () => {
@@ -491,7 +491,7 @@ export function useJobPage(chartRefs: {
     await openAlertDialog({
       title: '清空指定任务调度日志',
       targetName: name,
-      message: `将清空任务「${name}」的全部调度历史记录。`,
+      message: `将永久删除任务「${name}」的全部调度历史记录，且无法恢复。`,
       severity: 'irreversible',
       confirmText: '确认清空',
       onConfirm: async () => {

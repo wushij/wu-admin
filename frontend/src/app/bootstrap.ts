@@ -11,6 +11,7 @@ import { loadSlim } from '@tsparticles/slim'
 import App from './App.vue'
 import router from './router'
 import { configureHttp } from '@/shared/http/request'
+import { requestRiskChallenge } from './risk-challenge'
 import { useUserStore } from '@/shared/session/user.store'
 import { setupRecycleContributors } from './recycle-registry'
 import { setupPermissionDirectives } from '@/shared/session/directive'
@@ -45,6 +46,7 @@ export function bootstrapApp(): void {
         void router.push('/login')
       }
     },
+    onRiskChallenge: () => requestRiskChallenge(),
   })
 
   // 注册路由

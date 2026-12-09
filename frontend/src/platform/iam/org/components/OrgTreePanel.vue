@@ -116,8 +116,8 @@ defineExpose({ deptTreeRef, postTreeRef })
 
 <style scoped lang="scss">
 .org-tree-card {
-  width: 280px;
-  max-width: 280px;
+  width: 236px;
+  max-width: 236px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -242,6 +242,13 @@ defineExpose({ deptTreeRef, postTreeRef })
 
   &:hover {
     box-shadow: 0 4px 12px rgba(1, 7, 16, 0.24);
+  }
+}
+
+@media (max-width: 960px) {
+  .org-tree-card {
+    width: 100%;
+    max-width: 100%;
   }
 }
 </style>

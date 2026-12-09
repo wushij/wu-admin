@@ -45,6 +45,7 @@
           :risk-loading="riskLoading"
           :risk-finished="riskFinished"
           :risk-empty="riskEmpty"
+          :ban-score="stats.riskBanScore || 120"
           @search="applyRiskFilters"
           @select-level="setRiskLevel"
           @select-blocked="setRiskBlocked"

@@ -14,6 +14,8 @@ export function getInfo() {
 
 /** 登出（服务端注销会话） */
 export function logout() {
-  return post<unknown>('/auth/logout')
+  // 服务端会在登出处理中删除该 clientId 的会话密钥，响应阶段无法再加密；
+  // 登出响应无敏感内容，跳过加密避免因密钥已删而拿到 500
+  return post<unknown>('/auth/logout', undefined, { skipEncrypt: true })
 }
 

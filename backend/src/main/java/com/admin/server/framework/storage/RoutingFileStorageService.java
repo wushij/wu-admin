@@ -53,7 +53,7 @@ public class RoutingFileStorageService implements FileStorageService, StorageAdm
     private volatile Boolean lastHealth;
     private final Map<String, FileStorageService> driverCache = new ConcurrentHashMap<>();
 
-    /** 国密落盘加密配置；关闭时驱动保持完全透传 */
+    /** 国密落盘加密配置；开关只控制上传是否加密，读取始终按魔数识别加密文件 */
     private final SecurityCryptoProperties securityCryptoProperties;
 
     @PostConstruct
@@ -203,11 +203,13 @@ public class RoutingFileStorageService implements FileStorageService, StorageAdm
             case "local" -> new LocalFileStorageService(config.getLocalPath(), config.getLocalDomain());
             default -> throw new IllegalArgumentException("不支持的存储引擎类型: " + type);
         };
-        if (securityCryptoProperties != null && securityCryptoProperties.isFileEncryptEnabled()) {
-            return new Sm4CipherFileStorageService(
-                    raw, securityCryptoProperties.resolveFileStorageKey16(), true);
-        }
-        return raw;
+        // 装饰器始终装配：开关只控制「新上传是否加密」，读取必须始终能识别并解密存量加密文件。
+        // 若关闭开关时把装饰器整个摘掉，已加密文件会被当成明文返回乱码，「可回滚」就不成立。
+        // 密钥必须用 resolveFileStorageKey16Quietly() 的归一化结果：落盘密钥的派生口径
+        // 是「先归一化到 16 字节、再由装饰器做一次 UTF-8 字节归一化」，直接传原始配置值
+        // 会让超过 16 字节的密钥得到不同的派生结果，存量加密文件将无法解密。
+        return new Sm4CipherFileStorageService(raw, securityCryptoProperties.resolveFileStorageKey16Quietly(),
+                securityCryptoProperties.isFileEncryptEnabled());
     }
 
     @Override

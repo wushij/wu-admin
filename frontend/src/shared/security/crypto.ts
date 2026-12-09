@@ -1,18 +1,20 @@
 import { sm2, sm3 } from 'sm-crypto'
 import { sm4GcmEncrypt, sm4GcmDecrypt } from './sm4'
+import { bindComplianceNotice } from './compliance'
 
 /**
- * 生成 32 位随机 Nonce 字符串 (使用密码学强随机数生成器)
+ * 生成 32 位随机 Nonce 字符串 (优先使用密码学强随机数生成器)
  */
 export function generateNonce(): string {
   const chars = 'abcdef0123456789'
   const bytes = new Uint8Array(32)
-  if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+  const webCrypto = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') {
+    webCrypto.getRandomValues(bytes)
+  } else if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
     window.crypto.getRandomValues(bytes)
   } else {
-    for (let i = 0; i < 32; i++) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
+    throw new Error('当前运行环境缺少密码学安全随机数源 (crypto.getRandomValues)')
   }
   let nonce = ''
   for (let i = 0; i < 32; i++) {
@@ -26,20 +28,6 @@ export function generateNonce(): string {
  */
 export function getTimestamp(): string {
   return Date.now().toString()
-}
-
-/**
- * sm-crypto 的 sm4 要求 key 为 32 字符 hex 串（16 字节），而后端 hutool
- * SmUtil.sm4(keyBytes) 直接对 key 字符串做 UTF-8 编码得到 16 字节。
- * 这里把原始 key 转为等价 hex，确保前后端使用相同的 16 字节密钥。
- */
-function ensureSm4HexKey(rawKey: string): string {
-  if (rawKey.length === 32 && /^[0-9a-fA-F]{32}$/.test(rawKey)) return rawKey
-  let hex = ''
-  for (let i = 0; i < rawKey.length; i++) {
-    hex += rawKey.charCodeAt(i).toString(16).padStart(2, '0')
-  }
-  return hex
 }
 
 /**
@@ -75,6 +63,20 @@ export function decryptSm4(cipherText: string, secretKey: string): string {
 }
 
 /**
+ * 将字符串按 UTF-8 字节编码为十六进制串（供 HMAC-SM3 密钥使用）。
+ * <p>与后端 {@code signKey.getBytes(StandardCharsets.UTF_8)} 逐字节对齐，
+ * 避免 32 位 Hex 字符串被误按 16 字节原始二进制解析导致两端签名失配。</p>
+ */
+function utf8ToHex(rawKey: string): string {
+  const bytes = new TextEncoder().encode(rawKey)
+  let hex = ''
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0')
+  }
+  return hex
+}
+
+/**
  * 国密 HMAC-SM3 签名计算 (高性能、无私钥泄露风险)
  * @param content 待签名明文内容
  * @param signKey HMAC 密钥字符串
@@ -82,7 +84,7 @@ export function decryptSm4(cipherText: string, secretKey: string): string {
 export function signHmacSm3(content: string, signKey: string): string {
   if (!content || !signKey) return ''
   try {
-    const hexKey = ensureSm4HexKey(signKey)
+    const hexKey = utf8ToHex(signKey)
     return sm3(content, { key: hexKey })
   } catch (err) {
     console.error('HMAC-SM3 签名失败:', err)
@@ -94,9 +96,13 @@ export function signHmacSm3(content: string, signKey: string): string {
  * 国密 SM2 满血标准公钥加密（采用现行国家标准 C1C3C2 模式）
  * 用于登录、注册、修改密码等敏感口令传输防护，与后端 Java BouncyCastle 互通。
  *
+ * <p><b>失败即中止：</b>未提供公钥时原样返回（调用方未启用到口令加密）；
+ * 一旦提供了公钥，加密失败必须抛错——把明文口令发出去比让用户重试危险得多。</p>
+ *
  * @param plainText 待加密明文字符串
  * @param publicKeyHex SM2 椭圆公钥（130位带04或128位不带04）
- * @returns 以 "sm2:" 为前缀的标准十六进制密文；若未配置公钥则安全返回原明文
+ * @returns 以 "sm2:" 为前缀的标准十六进制密文
+ * @throws Error 公钥非法或加密失败
  */
 export function encryptSm2(plainText: string, publicKeyHex?: string): string {
   if (!plainText) return ''
@@ -112,9 +118,17 @@ export function encryptSm2(plainText: string, publicKeyHex?: string): string {
     const cleanPub = pub.startsWith('04') ? pub : ('04' + pub)
     // cipherMode = 1 表示现行国家商用密码标准的 C1C3C2 模式
     const cipherHex = sm2.doEncrypt(plainText, cleanPub, 1)
+    if (!cipherHex) {
+      // 空密文拼上前缀会变成 "sm2:"，服务端解密必然失败，不如在这里就中止
+      throw new Error('SM2 加密返回空结果')
+    }
     return 'sm2:' + cipherHex
   } catch (err) {
-    console.error('SM2 公钥加密异常:', err)
-    return plainText
+    console.error('SM2 公钥加密异常，已中止提交:', err)
+    throw new Error('密码加密失败，请刷新页面后重试', { cause: err })
   }
 }
+
+bindComplianceNotice(encryptSm4)
+bindComplianceNotice(signHmacSm3)
+bindComplianceNotice(encryptSm2)

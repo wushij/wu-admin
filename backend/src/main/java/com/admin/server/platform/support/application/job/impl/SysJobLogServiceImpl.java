@@ -1,7 +1,5 @@
 package com.admin.server.platform.support.application.job.impl;
 
-import com.admin.server.common.exception.BusinessException;
-import com.admin.server.common.core.PageParam;
 import com.admin.server.common.core.PageResult;
 import com.admin.server.platform.support.infrastructure.persistence.po.SysJobLogDO;
 import com.admin.server.platform.support.infrastructure.persistence.mapper.SysJobLogMapper;
@@ -55,7 +53,7 @@ public class SysJobLogServiceImpl extends ServiceImpl<SysJobLogMapper, SysJobLog
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void cleanAll() {
-        remove(new LambdaQueryWrapper<>());
+        baseMapper.deletePhysicalAll();
     }
 
     @Override
@@ -65,35 +63,7 @@ public class SysJobLogServiceImpl extends ServiceImpl<SysJobLogMapper, SysJobLog
             cleanAll();
             return;
         }
-        LambdaQueryWrapper<SysJobLogDO> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StringUtils.hasText(jobName), SysJobLogDO::getJobName, jobName)
-                .eq(StringUtils.hasText(jobGroup), SysJobLogDO::getJobGroup, jobGroup);
-        remove(wrapper);
-    }
-
-    @Override
-    public PageResult<SysJobLogDO> recyclePage(PageParam pageParam, String jobName, String jobGroup) {
-        Page<SysJobLogDO> page = new Page<>(pageParam.getPageNo(), pageParam.getPageSize());
-        Page<SysJobLogDO> deletedPage = (Page<SysJobLogDO>) baseMapper.selectDeletedPage(page, jobName, jobGroup);
-        return PageResult.of(deletedPage.getRecords(), deletedPage.getTotal());
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void restore(Long id) {
-        int rows = baseMapper.restoreById(id);
-        if (rows == 0) {
-            throw new BusinessException(404, "回收站日志不存在");
-        }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void deletePermanent(Long id) {
-        int rows = baseMapper.deletePhysicalById(id);
-        if (rows == 0) {
-            throw new BusinessException(404, "回收站日志不存在");
-        }
+        baseMapper.deletePhysicalScope(jobName, jobGroup);
     }
 
     @Override

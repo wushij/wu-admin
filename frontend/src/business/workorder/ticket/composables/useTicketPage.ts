@@ -6,6 +6,7 @@ import {
   createTicket,
   createTicketComment,
   deleteTicket,
+  downloadTicketAttachment,
   restoreTicket,
   getTicket,
   getTicketAssigneeOptions,
@@ -26,6 +27,7 @@ import { hasPermission as checkPermission } from '@/shared/session/permission'
 import { DICT_TYPE } from '@/platform/iam'
 import { useDict, getDictDefaultValue, preloadDicts } from '@/platform/iam'
 import { showSnackbar } from '@/shared/ui/feedback/useSnackbar'
+import { parseDownloadFilename, triggerBlobDownload } from '@/shared/utils/file-url'
 
 export function useTicketPage() {
   const { options: statusOptions, load: loadStatusOptions } = useDict(DICT_TYPE.TICKET_STATUS, {
@@ -155,7 +157,12 @@ export function useTicketPage() {
     attachments.value = attachmentRes.data || []
   }
 
-  const downloadAttachmentUrl = (id: number) => `/api/system/ticket/attachment/download/${id}`
+  const handleDownloadAttachment = async (attachment: TicketAttachmentVO) => {
+    const res = await downloadTicketAttachment(attachment.id)
+    const disposition = String(res.headers?.['content-disposition'] || '')
+    const filename = parseDownloadFilename(disposition) || attachment.fileName || `attachment-${attachment.id}`
+    triggerBlobDownload(res.data, filename)
+  }
 
   const relayoutTable = async () => {
     await nextTick()
@@ -269,7 +276,7 @@ export function useTicketPage() {
     handleCreate,
     handleDetail,
     handleUploadAttachment,
-    downloadAttachmentUrl,
+    handleDownloadAttachment,
     handleStatusCommand,
     handleDelete,
     submitForm,

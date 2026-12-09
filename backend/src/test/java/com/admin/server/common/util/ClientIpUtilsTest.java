@@ -68,4 +68,18 @@ class ClientIpUtilsTest {
 
         assertEquals("127.0.0.1", ClientIpUtils.resolve(request));
     }
+
+    @Test
+    @DisplayName("非规范缩写 IPv6 地址统一压缩规范化，避免分裂为多个风控主体")
+    void normalizesIpv6ToCanonicalForm() {
+        assertEquals("2001:db8::1", ClientIpUtils.normalizeIp("2001:0db8:0000:0000:0000:0000:0000:0001"));
+        assertEquals("127.0.0.1", ClientIpUtils.normalizeIp("0:0:0:0:0:0:0:1"));
+        assertEquals("ip:127.0.0.1", com.admin.server.framework.security.core.RiskPrincipal.normalize("::1", null).key());
+        org.junit.jupiter.api.Assertions.assertFalse(
+                com.admin.server.framework.security.core.RiskPrincipal.isValidManualTarget("user:abc"));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                com.admin.server.framework.security.core.RiskPrincipal.isValidManualTarget("ip:"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                com.admin.server.framework.security.core.RiskPrincipal.isValidManualTarget("user:12"));
+    }
 }

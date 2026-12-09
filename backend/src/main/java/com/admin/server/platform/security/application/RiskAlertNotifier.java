@@ -5,6 +5,7 @@ import com.admin.server.platform.security.api.WebhookUrlValidator;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
+import com.admin.server.common.exception.BusinessException;
 import com.admin.server.platform.config.api.SecurityConfigPort;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
@@ -101,18 +102,7 @@ public class RiskAlertNotifier {
             // 推送前再校验一次：配置可能是旧数据，域名的解析结果也可能已经变化
             URI target = WebhookUrlValidator.validate(webhook);
 
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("event", eventType);
-            payload.put("principal", principal);
-            payload.put("level", level);
-            payload.put("score", totalScore);
-            payload.put("action", action);
-            payload.put("reason", reason);
-            payload.put("uri", uri);
-            payload.put("ip", ip);
-            payload.put("time", time);
-
-            String body = JSONUtil.toJsonStr(payload);
+            String body = buildPayloadBody(target, eventType, principal, level, totalScore, action, reason, uri, ip, time);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(target)
                     .timeout(Duration.ofSeconds(3))
@@ -132,6 +122,104 @@ public class RiskAlertNotifier {
         } catch (Exception e) {
             log.warn("风险告警推送失败: webhook={}, error={}", WebhookUrlValidator.mask(webhook), e.getMessage());
         }
+    }
+
+    /**
+     * 同步发送一条测试告警（用于管理员后台验证钉钉/企微/飞书/自定义 Webhook 连通性）。
+     *
+     * @param overrideWebhookUrl 可选临时测试地址；为空时使用当前生效配置
+     */
+    public void sendTestAlert(String overrideWebhookUrl) {
+        String webhook = StrUtil.isNotBlank(overrideWebhookUrl)
+                ? overrideWebhookUrl.trim()
+                : securityConfigPort.getRiskAlertWebhook();
+        if (StrUtil.isBlank(webhook)) {
+            throw new BusinessException(400, "请先填写告警 Webhook 地址");
+        }
+        URI target;
+        try {
+            target = WebhookUrlValidator.validate(webhook);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(400, e.getMessage());
+        }
+        String body = buildPayloadBody(target, "WEBHOOK_TEST", "system:test", "测试告警", 0,
+                "NOTICE", "管理员发起安全告警 Webhook 连通性测试",
+                "/api/system/security/test-webhook", "127.0.0.1", LocalDateTime.now().toString());
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(target)
+                    .timeout(Duration.ofSeconds(4))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<Void> response = CLIENT.send(request, HttpResponse.BodyHandlers.discarding());
+            if (response.statusCode() >= 300) {
+                throw new BusinessException(400, "Webhook 目标返回异常状态码 HTTP " + response.statusCode());
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(500, "发送测试告警被中断");
+        } catch (Exception e) {
+            throw new BusinessException(400, "连接告警 Webhook 失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 按目标 Webhook 域名自动适配主流群机器人（钉钉 / 企业微信 / 飞书），
+     * 其余地址保持标准结构化 JSON，方便自建告警网关直接消费。
+     */
+    String buildPayloadBody(URI target, String eventType, String principal, String level, int totalScore,
+                            String action, String reason, String uri, String ip, String time) {
+        String host = target != null && target.getHost() != null
+                ? target.getHost().toLowerCase(java.util.Locale.ROOT) : "";
+        String summaryMarkdown = "### 安全风控告警（" + StrUtil.nullToEmpty(level) + "）\n"
+                + "- **事件类型**：" + StrUtil.nullToEmpty(eventType) + "\n"
+                + "- **风险主体**：" + StrUtil.nullToEmpty(principal) + "\n"
+                + "- **来源 IP**：" + StrUtil.blankToDefault(ip, "-") + "\n"
+                + "- **累计风险分**：" + totalScore + " 分（处置：" + StrUtil.nullToEmpty(action) + "）\n"
+                + "- **请求路径**：" + StrUtil.blankToDefault(uri, "-") + "\n"
+                + "- **触发原因**：" + StrUtil.blankToDefault(reason, "-") + "\n"
+                + "- **触发时间**：" + StrUtil.nullToEmpty(time);
+
+        if (host.contains("dingtalk.com")) {
+            Map<String, Object> markdown = new LinkedHashMap<>();
+            markdown.put("title", "安全风控告警：" + StrUtil.nullToEmpty(level));
+            markdown.put("text", summaryMarkdown);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("msgtype", "markdown");
+            payload.put("markdown", markdown);
+            return JSONUtil.toJsonStr(payload);
+        }
+        if (host.contains("weixin.qq.com")) {
+            Map<String, Object> markdown = new LinkedHashMap<>();
+            markdown.put("content", summaryMarkdown);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("msgtype", "markdown");
+            payload.put("markdown", markdown);
+            return JSONUtil.toJsonStr(payload);
+        }
+        if (host.contains("feishu.cn") || host.contains("larksuite.com")) {
+            Map<String, Object> content = new LinkedHashMap<>();
+            content.put("text", summaryMarkdown.replace("**", "").replace("### ", ""));
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("msg_type", "text");
+            payload.put("content", content);
+            return JSONUtil.toJsonStr(payload);
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("event", eventType);
+        payload.put("principal", principal);
+        payload.put("level", level);
+        payload.put("score", totalScore);
+        payload.put("action", action);
+        payload.put("reason", reason);
+        payload.put("uri", uri);
+        payload.put("ip", ip);
+        payload.put("time", time);
+        return JSONUtil.toJsonStr(payload);
     }
 
     @PreDestroy

@@ -1,33 +1,60 @@
 # 服务器生产环境（application.yml 默认即 prod，一般无需再配启动参数）
+#
+# 数据库与 Redis 的连接信息不写在本文件里：仓库是公开的，写死口令等于公开口令。
+# 生产口令与国密密钥有两种注入方式，二选一：
+#
+#   方式 A（推荐）：外置 config/application-prod.yml
+#     在 jar 同目录的 config/ 下放 application-prod.yml，直接写配置键的真实值。
+#     Spring Boot 默认加载 file:./config/，优先级高于本文件，只需写要覆盖的项。
+#     要求进程工作目录为 jar 所在目录；初始化脚本见 scripts/init-prod-config.sh。
+#
+#   方式 B：环境变量注入（本文件中的 ${WU_...} 占位符）
+#     导出为进程环境变量，或在启动参数中写 -D键=值。
+#
+# 注意：Spring 属性优先级为「环境变量 > 外部 config 文件」。两种方式同时存在时
+# 环境变量会覆盖外部文件，排查「改了 yml 不生效」时先检查 systemd 是否还在加载
+# backend.env。两个口令占位符没有默认值，两种方式都没提供时应用直接启动失败；
+# Redis 未设密码时把 WU_REDIS_PASSWORD 显式导出为空串即可。
 spring:
   datasource:
-    url: jdbc:mysql://127.0.0.1:3306/wuadmin?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
-    username: wuadmin
-    password: root
+    url: ${WU_DB_URL:jdbc:mysql://127.0.0.1:3306/wuadmin?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true}
+    username: ${WU_DB_USERNAME:wuadmin}
+    password: ${WU_DB_PASSWORD}
   data:
     redis:
-      host: 127.0.0.1
-      port: 6379
-      password: root
-      database: 1
+      host: ${WU_REDIS_HOST:127.0.0.1}
+      port: ${WU_REDIS_PORT:6379}
+      password: ${WU_REDIS_PASSWORD}
+      database: ${WU_REDIS_DATABASE:1}
 
 # 生产环境 CORS：配置具体域名，逗号分隔（须与站点一致，勿留占位符）
 app:
   security:
     cookie-secure: true
-    # 国密加密体系：生产环境密钥一律通过环境变量注入，缺任意一项即启动失败（见 SecurityCryptoProperties）
+    # 国密加密体系：密钥可通过外置 config/application-prod.yml 直接赋值，
+    # 也可继续用环境变量注入；prod 下缺失关键项即启动失败（见 SecurityCryptoProperties）
     crypto:
+      # 平台主密钥 KEK（可选）：专用于封装 sys_security_key_version.key_material，不与 db-storage-key 混用
+      master-kek: ${WU_SECURITY_MASTER_KEK:}
+      # 系统配置敏感字段加密密钥（可选）：未配时由主密钥经 SM3-HMAC 领域分离派生
+      config-storage-key: ${WU_SECURITY_CONFIG_STORAGE_KEY:}
       db-storage-key: ${WU_SECURITY_DB_STORAGE_KEY:}
       search-index-key: ${WU_SECURITY_SEARCH_INDEX_KEY:}
       # 字段加密开关：迁移脚本回填完成后再置为 true
       db-encrypt-enabled: ${WU_SECURITY_DB_ENCRYPT_ENABLED:false}
-      # 文件落盘加密：生产通过环境变量注入，缺失时开关保持 false 以允许灰度
+      # 文件落盘加密：默认开启（Fail-Closed：密钥缺失时启动失败，绝不静默落明文）。
+      # 存量明文文件由魔数嗅探兼容，开启不需要数据迁移；仅在需要回滚时显式关闭。
       file-storage-key: ${WU_SECURITY_FILE_STORAGE_KEY:}
-      file-encrypt-enabled: ${WU_SECURITY_FILE_ENCRYPT_ENABLED:false}
+      file-encrypt-enabled: ${WU_SECURITY_FILE_ENCRYPT_ENABLED:true}
+      # AI 模型 API Key 的落盘加密密钥：未配置时只是无法保存 AI 模型的 API Key，不影响启动
+      ai-model-key: ${WU_SECURITY_AI_MODEL_KEY:}
       sm2:
         key-version: ${WU_SECURITY_SM2_KEY_VERSION:1}
         private-key: ${WU_SECURITY_SM2_PRIVATE_KEY:}
         public-key: ${WU_SECURITY_SM2_PUBLIC_KEY:}
+        # 日志链锚签名专用私钥（可选）：配置后链锚不再使用上面这把解密私钥签名，实现加解密与签名分用
+        sign-private-key: ${WU_SECURITY_SM2_SIGN_PRIVATE_KEY:}
+        sign-key-version: ${WU_SECURITY_SM2_SIGN_KEY_VERSION:1}
         envelope-ttl-ms: 300000
   cors:
     allowed-origins: "https://wushij.com,https://www.wushij.com,https://app.wushij.com"

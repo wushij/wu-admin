@@ -91,6 +91,13 @@ public interface UserMapper extends BaseMapper<UserDO> {
     int deletePhysicalById(@Param("id") Long id);
 
     /**
+     * 将已软删除账号的用户名重命名为归档名，释放原用户名供新注册分配全新 {@code user_id}，
+     * 防止同名重注册复用旧主键导致新账号横向越权继承前任历史业务数据。
+     */
+    @Update("UPDATE sys_user SET username = #{archivedUsername}, update_time = NOW() WHERE id = #{id} AND deleted = 1")
+    int archiveDeletedUsername(@Param("id") Long id, @Param("archivedUsername") String archivedUsername);
+
+    /**
      * 含已软删记录，用于注册重名判断。
      *
      * <p>同样需要 {@code @ResultMap}，否则取出的 {@code mobile}/{@code email} 是密文，

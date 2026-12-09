@@ -1,10 +1,11 @@
 <template>
   <div id="app">
     <router-view />
-    <!-- 全局 7 种标准交互组件宿主：危险确认 AlertDialog、可逆撤销 Snackbar、媒体灯箱 Lightbox -->
+    <!-- 全局 7 种标准交互组件宿主：危险确认 AlertDialog、可逆撤销 Snackbar、媒体灯箱 Lightbox、风控滑块挑战 -->
     <AlertDialogHost />
     <SnackbarHost />
     <MediaLightboxHost />
+    <RiskChallengeHost />
   </div>
 </template>
 
@@ -12,6 +13,7 @@
 import AlertDialogHost from '@/shared/ui/feedback/AlertDialogHost.vue'
 import SnackbarHost from '@/shared/ui/feedback/SnackbarHost.vue'
 import MediaLightboxHost from '@/shared/ui/feedback/MediaLightboxHost.vue'
+import RiskChallengeHost from './components/RiskChallengeHost.vue'
 </script>
 
 <style>

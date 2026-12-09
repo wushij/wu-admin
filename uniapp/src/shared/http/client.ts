@@ -20,7 +20,9 @@ import {
   getClientId,
   requestSessionSignKey,
   clearSignKeys,
+  isSessionAuthFailureError,
   type ClientSecurityConfig,
+  type SessionSignPayload,
 } from '@/shared/security/security-config'
 import {
   ENVELOPE_HEADER,
@@ -47,6 +49,10 @@ export type HttpRequestConfig = RequestConfig<unknown> & {
   _rawBody?: unknown
   /** 是否已完成签名密钥重试 */
   _isRetrySign?: boolean
+  /** 是否已完成 SM2 公钥失效重试 */
+  _isRetrySm2Key?: boolean
+  /** 是否已完成风控滑块挑战重试 */
+  _isRetryRiskChallenge?: boolean
   /** 本次请求的 SM2 信封上下文 */
   _sm2Sealed?: SealedRequest
 }
@@ -57,6 +63,7 @@ type RequestMethodConfigArg = Parameters<LuchRequestInstance['get']>[1]
 /** 响应拦截器读取的最小响应结构 */
 type HttpResponseLike = {
   data: unknown
+  statusCode?: number
   config?: HttpRequestConfig
   header?: Record<string, string | number | boolean | null | undefined>
 }
@@ -65,6 +72,8 @@ type HttpResponseLike = {
 export interface HttpHooks {
   /** 会话失效（401）时的统一处理：清理会话并跳转登录页 */
   onUnauthorized?: () => void
+  /** 风控挑战（403 + X-Risk-Challenge: slide）时的滑块验证回调，返回票据或 null（用户取消） */
+  onRiskChallenge?: () => Promise<string | null>
 }
 
 let httpHooks: HttpHooks = {}
@@ -101,9 +110,23 @@ const ENVELOPE_PATHS = [
   '/auth/profile/email/code',
   '/auth/profile/password/sms-code',
   '/auth/profile/password/email-code',
-  // ---- 支付与商户私钥配置：防中间人窃取私钥及防重放篡改 ----
+  // ---- 支付与高危配置凭据 / 账号敏感口令写操作：防窃取及降级篡改 ----
+  '/system/user/create',
+  '/system/user/reset-password',
   '/system/config-group/payment',
   '/system/config-group/test-payment',
+  '/system/config-group/storage',
+  '/system/config-group/test-storage',
+  '/system/config-group/sms',
+  '/system/config-group/test-sms',
+  '/system/config-group/email',
+  '/system/config-group/test-email',
+  '/system/config-group/file',
+  '/system/config-group/thirdParty',
+  '/system/config-group/ai',
+  '/system/config-group/security',
+  '/system/config-group/web-search/tavily-usage',
+  '/system/config-group/web-search/test-custom',
 ]
 
 /** 动态路径的高危资金操作接口（如退款、退款重试），强制走 SM2 数字信封 */
@@ -131,6 +154,25 @@ function shouldUseEnvelope(url?: string, method?: string): boolean {
   )
 }
 
+/** 按 RFC 3986 编码查询参数（空格编码为 %20 而非 +），保证发包 URL 与签名口径逐字节一致 */
+function serializeQueryParams(params?: unknown): string {
+  if (!params || typeof params !== 'object') return ''
+  const queryParts: string[] = []
+  for (const [key, val] of Object.entries(params as Record<string, unknown>)) {
+    if (val === undefined || val === null) continue
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (item !== undefined && item !== null) {
+          queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(item))}`)
+        }
+      }
+    } else {
+      queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
+    }
+  }
+  return queryParts.join('&')
+}
+
 /** 构建参与签名与信封 AAD 的完整路径 */
 function buildSignedPath(config: HttpRequestConfig): string {
   let fullPath = config.url || ''
@@ -139,17 +181,9 @@ function buildSignedPath(config: HttpRequestConfig): string {
   } else if (!fullPath.startsWith('/')) {
     fullPath = '/' + fullPath
   }
-  if (config.params && typeof config.params === 'object') {
-    const queryParts: string[] = []
-    Object.entries(config.params).forEach(([key, val]) => {
-      if (val !== undefined && val !== null) {
-        queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`)
-      }
-    })
-    const qs = queryParts.join('&')
-    if (qs) {
-      fullPath += (fullPath.includes('?') ? '&' : '?') + qs
-    }
+  const qs = serializeQueryParams(config.params)
+  if (qs) {
+    fullPath += (fullPath.includes('?') ? '&' : '?') + qs
   }
   try {
     fullPath = decodeURIComponent(fullPath)
@@ -164,7 +198,24 @@ let sm2KeyCache: Sm2PublicKeyInfo | null = null
 let sm2KeyPromise: Promise<Sm2PublicKeyInfo | null> | null = null
 
 /**
+ * 请求拦截器阶段抛出的本地安全错误。
+ *
+ * <p>这类错误没有 response，message 本身就是给用户看的提示；
+ * 响应错误拦截器必须原样透传，不能被兜底逻辑覆写成「网络异常」。</p>
+ */
+class LocalSecurityError extends Error {
+  readonly isLocalSecurityError = true
+}
+
+/**
  * 获取并缓存 SM2 公钥（公钥不敏感，可公开）。
+ *
+ * <p><b>异常必须向上抛：</b>此前网络错误被吞成 null，调用方据此降级到会话密钥模式。
+ * 现在只有「服务端明确返回未启用」才返回 null，请求失败一律抛出，
+ * 由 {@link trySealWithEnvelope} 中止高危请求。</p>
+ *
+ * @returns 公钥信息；服务端明确未启用时返回 null
+ * @throws 请求失败时抛出
  */
 async function ensureSm2PublicKey(): Promise<Sm2PublicKeyInfo | null> {
   if (sm2KeyCache) {
@@ -187,8 +238,6 @@ async function ensureSm2PublicKey(): Promise<Sm2PublicKeyInfo | null> {
         return sm2KeyCache
       }
       return null
-    } catch {
-      return null
     } finally {
       sm2KeyPromise = null
     }
@@ -203,19 +252,37 @@ export function clearSm2PublicKeyCache(): void {
 }
 
 /**
- * 尝试用模式 B 信封加密请求体，失败返回 null 由调用方降级。
+ * 尝试用模式 B 信封加密请求体。
+ *
+ * <p><b>降级边界：</b>只有「服务端明确返回未启用模式 B」才返回 null 交给调用方降级；
+ * 拿不到公钥（网络故障或被中间人阻断）与加密失败都会抛错中止请求，
+ * 否则攻击者只要阻断公钥接口，就能把登录等请求逼进密钥明文下发的会话密钥通道。</p>
+ *
+ * @throws LocalSecurityError 公钥不可获取或信封加密失败
  */
 async function trySealWithEnvelope(
   config: HttpRequestConfig,
   timestamp: string,
   nonce: string,
 ): Promise<SealedRequest | null> {
+  let keyInfo: Sm2PublicKeyInfo | null
   try {
-    const keyInfo = await ensureSm2PublicKey()
-    if (!keyInfo || !keyInfo.enabled || !keyInfo.publicKey) {
-      return null
-    }
-    const plainStr = typeof config.data === 'string' ? config.data : JSON.stringify(config.data)
+    keyInfo = await ensureSm2PublicKey()
+  } catch (err) {
+    console.error('[SM2 信封] 移动端获取公钥失败，已中止高危请求:', err)
+    throw new LocalSecurityError('无法获取安全公钥，已中止本次请求。请检查网络后重试', { cause: err })
+  }
+  if (!keyInfo || !keyInfo.enabled || !keyInfo.publicKey) {
+    // 服务端明确未启用模式 B：属于合法配置状态，允许退回会话密钥模式
+    return null
+  }
+  try {
+    const plainStr =
+      config.data === undefined || config.data === null
+        ? '{}'
+        : typeof config.data === 'string'
+          ? config.data
+          : JSON.stringify(config.data)
     return createSealedRequest({
       method: config.method || 'POST',
       signedPath: buildSignedPath(config),
@@ -226,8 +293,8 @@ async function trySealWithEnvelope(
       nonce,
     })
   } catch (err) {
-    console.warn('[SM2 信封] 移动端加密失败，降级为会话密钥模式:', err)
-    return null
+    console.error('[SM2 信封] 移动端加密失败，已中止高危请求:', err)
+    throw new LocalSecurityError('请求加密失败，已中止本次提交。请重试', { cause: err })
   }
 }
 
@@ -258,9 +325,65 @@ function applySignature(config: HttpRequestConfig, timestamp: string, nonce: str
   }
 }
 
+const SECURITY_HEADER_NAMES = [
+  'X-Encrypted',
+  'X-Encrypted-Payload',
+  'X-Accept-Encrypted',
+  'X-Signature',
+  'X-Timestamp',
+  'X-Nonce',
+  'X-Slider-Ticket',
+  ENVELOPE_HEADER,
+  KEY_VERSION_HEADER,
+]
+
+/** 重试前清理旧加密/签名/信封头及信封上下文，防止服务端开关切换后残留旧头 */
+function stripSecurityHeaders(config: HttpRequestConfig): void {
+  if (config.header) {
+    const nextHeader = { ...config.header }
+    for (const name of SECURITY_HEADER_NAMES) {
+      delete nextHeader[name]
+      delete nextHeader[name.toLowerCase()]
+    }
+    config.header = nextHeader
+  }
+  delete config._sm2Sealed
+}
+
+/** 大小写不敏感判断响应头是否包含 X-Sm2-Key-Expired: 1 */
+function hasSm2KeyExpiredHeader(
+  header: Record<string, string | number | boolean | null | undefined> | undefined,
+): boolean {
+  if (!header) return false
+  for (const [k, v] of Object.entries(header)) {
+    if (k.toLowerCase() === 'x-sm2-key-expired') {
+      return String(v ?? '') === '1'
+    }
+  }
+  return false
+}
+
+/** 大小写不敏感判断响应头是否要求完成滑块风控挑战（X-Risk-Challenge: slide） */
+function hasRiskChallengeHeader(
+  header: Record<string, string | number | boolean | null | undefined> | undefined,
+): boolean {
+  if (!header) return false
+  for (const [k, v] of Object.entries(header)) {
+    if (k.toLowerCase() === 'x-risk-challenge') {
+      return String(v ?? '').toLowerCase() === 'slide'
+    }
+  }
+  return false
+}
+
 function isSignKeyExpiredMessage(text?: string): boolean {
   if (!text) return false
-  return text.includes('签名密钥') || text.includes('签名验证失败') || text.includes('X-Signature')
+  return (
+    text.includes('签名密钥') ||
+    text.includes('加密会话密钥') ||
+    text.includes('签名验证失败') ||
+    text.includes('X-Signature')
+  )
 }
 
 /** 并发 403 只协商一次新密钥，避免互相 clearSignKeys 把 Redis 密钥冲掉 */
@@ -278,6 +401,7 @@ async function retryUniappRequestWithNewSignKey(config: HttpRequestConfig): Prom
   }
   try {
     await signKeyRetryLock
+    stripSecurityHeaders(config)
     if (config._rawBody !== undefined) {
       config.data = config._rawBody
     }
@@ -287,6 +411,44 @@ async function retryUniappRequestWithNewSignKey(config: HttpRequestConfig): Prom
   }
 }
 
+/** SM2 公钥版本失效或开关切换时，清空公钥缓存并自动重发一次原请求 */
+function retryUniappRequestWithFreshSm2Key(config: HttpRequestConfig): Promise<unknown> {
+  config._isRetrySm2Key = true
+  clearSm2PublicKeyCache()
+  stripSecurityHeaders(config)
+  if (config._rawBody !== undefined) {
+    config.data = config._rawBody
+  }
+  return http.request(config)
+}
+
+/** 风控滑块挑战触发时：调用宿主挑战回调获取票据后携带 X-Slider-Ticket 重放原请求 */
+async function handleUniappRiskChallenge(
+  config: HttpRequestConfig | undefined,
+  fallbackMessage?: string,
+): Promise<unknown> {
+  if (config && !config._isRetryRiskChallenge && httpHooks.onRiskChallenge) {
+    const ticket = await httpHooks.onRiskChallenge()
+    if (!ticket) {
+      const cancelErr = new Error('已取消安全验证')
+      markErrorToastShown(cancelErr)
+      return Promise.reject(cancelErr)
+    }
+    config._isRetryRiskChallenge = true
+    stripSecurityHeaders(config)
+    config.header = { ...config.header, 'X-Slider-Ticket': ticket }
+    if (config._rawBody !== undefined) {
+      config.data = config._rawBody
+    }
+    return http.request(config)
+  }
+  const challengeMsg = fallbackMessage || '当前操作触发安全风控验证，请稍后重试'
+  showToastOnce(challengeMsg)
+  const challengeErr = new Error(challengeMsg)
+  markErrorToastShown(challengeErr)
+  return Promise.reject(challengeErr)
+}
+
 const BASE_URL = resolveApiBaseUrl()
 
 const AUTH_PUBLIC_SUFFIXES = [
@@ -294,6 +456,7 @@ const AUTH_PUBLIC_SUFFIXES = [
   '/auth/register',
   '/auth/captcha',
   '/auth/config',
+  '/auth/sm2-public-key',
   '/auth/sms-code',
   '/auth/sms-code/verify',
   '/auth/email-code',
@@ -303,8 +466,6 @@ const AUTH_PUBLIC_SUFFIXES = [
   '/auth/slider-challenge',
   '/auth/slider-verify',
   '/auth/session-sign-init',
-  '/auth/info',
-  '/auth/logout',
 ]
 
 function isAuthPublicUrl(url?: string): boolean {
@@ -369,6 +530,7 @@ const http = createLuchRequest({
   header: {
     'Content-Type': 'application/json;charset=UTF-8',
   },
+  paramsSerializer: serializeQueryParams,
   // 4xx/5xx 若仍返回 JSON 体，由拦截器统一解析 message
   validateStatus: (status: number) => status >= 200 && status < 600,
 })
@@ -388,19 +550,38 @@ http.interceptors.request.use(
     const timestamp = getTimestamp()
     const nonce = generateNonce()
 
-    // 竞态保护：当有 Token 且为一般业务请求时，若会话签名密钥尚未初始化完成，主动等待其完毕
+    // 竞态保护：受保护接口（含 /auth/info、/auth/logout）若会话签名密钥尚未初始化完成，主动等待其完毕。
+    // 拿不到密钥时必须中止请求：继续发送会形成无签名请求，被网关判定 SIGN_FAIL 并累计风控分，
+    // 批量并发（如系统配置页 12 个配置组）可瞬间顶满封禁阈值，误封正常用户。
     if (
-      token &&
+      !customCfg.skipAuth &&
       !isAuthPublicUrl(config.url) &&
-      !config.url?.includes('/auth/session-sign-init') &&
-      !config.url?.includes('/auth/logout')
+      !config.url?.includes('/auth/session-sign-init')
     ) {
       const currentSec = getSecurityConfig()
       if (!currentSec.sm3SignKey && !currentSec.sm4Key) {
         try {
-          await requestSessionSignKey(http)
-        } catch {
-          /* 忽略异常，继续向下尝试发送 */
+          const initRes = (await requestSessionSignKey(http)) as unknown as {
+            data?: SessionSignPayload
+          } | null
+          // 后端明确声明未启用签名/加密时（enabled=false）无需密钥，允许继续发送；
+          // 声明已启用却未下发密钥，说明安全会话异常，必须中止
+          const enabled = initRes?.data?.enabled === true
+          const afterSec = getSecurityConfig()
+          const signRequired =
+            afterSec.sm3SignEnabled === true || afterSec.sm4EncryptEnabled === true
+          if ((enabled || signRequired) && !afterSec.sm3SignKey && !afterSec.sm4Key) {
+            clearSessionAndRedirectLogin()
+            return Promise.reject(new LocalSecurityError('安全会话密钥不可用，请重新登录'))
+          }
+        } catch (err) {
+          // 中止请求，绝不发出无签名请求；但仅在明确的未登录/鉴权失效时清理 Token 并跳转登录页，
+          // 网络抖动或后端 5xx 时保留用户本地 Token，避免误踢下线。
+          if (isSessionAuthFailureError(err)) {
+            clearSessionAndRedirectLogin()
+            return Promise.reject(new LocalSecurityError('安全会话已失效，请重新登录'))
+          }
+          return Promise.reject(new LocalSecurityError('网络连接异常或安全服务暂不可用，请稍后重试'))
         }
       }
     }
@@ -425,9 +606,8 @@ http.interceptors.request.use(
     const secConfig = getSecurityConfig()
     const isFormData = typeof FormData !== 'undefined' && config.data instanceof FormData
 
-    // 模式 B：高危路径优先走 SM2 数字信封（每请求一次性密钥）。
-    // 未拿到公钥或加密失败时降级到模式 A 会话密钥，保证登录链路不会中断。
-    if (shouldUseEnvelope(config.url, config.method) && !isFormData && config.data && !customCfg.skipEncrypt) {
+    // 模式 B：高危路径优先走 SM2 数字信封（哪怕请求体为空，也封装 '{}'，杜绝被后端空体信封强检拦截）。
+    if (shouldUseEnvelope(config.url, config.method) && !isFormData) {
       const sealed = await trySealWithEnvelope(config, timestamp, nonce)
       if (sealed) {
         config.data = sealed.cipherBody
@@ -510,9 +690,44 @@ http.interceptors.response.use(
       }
     }
 
-    const res = response.data as ApiResult
+    const rawBody = response.data
+    const isJsonApiResult =
+      rawBody !== null
+      && typeof rawBody === 'object'
+      && 'code' in (rawBody as Record<string, unknown>)
+
+    if (!isJsonApiResult) {
+      const httpStatus = response.statusCode
+      const rawText = typeof rawBody === 'string' ? rawBody : ''
+      if (httpStatus === 401) {
+        const url = (response.config?.url || '') as string
+        if (isAuthPublicUrl(url)) {
+          showToastOnce('认证失败')
+          return Promise.reject(new Error('未授权'))
+        }
+        showToastOnce('登录已过期')
+        clearSessionAndRedirectLogin()
+        return Promise.reject(new Error('登录已过期'))
+      }
+      if (httpStatus === 403 && rawText.includes('Invalid CORS request')) {
+        const corsMsg = '跨域来源未授权，请检查服务端 CORS 允许来源配置'
+        showGlobalErrorToast(corsMsg)
+        const err = new Error(corsMsg)
+        markErrorToastShown(err)
+        return Promise.reject(err)
+      }
+      if (httpStatus !== undefined && httpStatus >= 400) {
+        const statusMsg = extractApiErrorMessage({ code: 'ERR_BAD_STATUS', statusCode: httpStatus })
+        showGlobalErrorToast(statusMsg)
+        const err = new Error(statusMsg)
+        markErrorToastShown(err)
+        return Promise.reject(err)
+      }
+    }
+
+    const res = rawBody as ApiResult
     const code = res?.code
-    const message = res.message || res.msg
+    const message = res?.message || res?.msg
 
     if (isApiSuccessCode(code)) {
       return res
@@ -532,6 +747,20 @@ http.interceptors.response.use(
 
     if (code === 403) {
       const cfg = response.config as unknown as HttpRequestConfig | undefined
+      // 风控滑块挑战：优先处理，避免被误报为普通「权限不足」
+      if (hasRiskChallengeHeader(response?.header)) {
+        return handleUniappRiskChallenge(cfg, message)
+      }
+      // SM2 公钥轮换或信封开关切换：先清缓存，首次自动重试，二次仍失败再提示用户
+      if (hasSm2KeyExpiredHeader(response?.header)) {
+        clearSm2PublicKeyCache()
+        if (cfg && !cfg._isRetrySm2Key && !cfg.url?.includes('/auth/sm2-public-key')) {
+          return retryUniappRequestWithFreshSm2Key(cfg)
+        }
+        const expiredMsg = message || '安全密钥已更新，请重试'
+        showToastOnce(expiredMsg)
+        return Promise.reject(new Error(expiredMsg))
+      }
       if (
         cfg
         && isSignKeyExpiredMessage(message)
@@ -559,7 +788,9 @@ http.interceptors.response.use(
         showToastOnce('登录已过期')
         clearSessionAndRedirectLogin()
       }
-      return Promise.reject(new Error(message || '获取签名密钥失败'))
+      return Promise.reject(
+        Object.assign(new Error(message || '获取签名密钥失败'), { statusCode: code ?? response.statusCode }),
+      )
     }
 
     const msg = message || '请求失败'
@@ -584,6 +815,17 @@ http.interceptors.response.use(
       }
     }
     const secConfig = getSecurityConfig()
+    // 请求拦截器抛出的本地安全错误没有 response，消息本身就是要展示给用户的原因，
+    // 不能继续往下走兜底逻辑被覆写成「网络异常」。
+    // 这里直接提示并打标记：高危信封接口有 19 个，其中一部分调用方没有写 catch，
+    // 只靠页面 catch 会导致这些接口在公钥/加密失败时静默无提示；
+    // 已打标记后，页面 catch 里的 toastLocalError / isErrorToastShown 都不会再弹第二次。
+    if ((error as { isLocalSecurityError?: boolean }).isLocalSecurityError) {
+      const localErr = error instanceof Error ? error : new Error('安全通道建立失败，请重试')
+      showGlobalErrorToast(localErr.message || '安全通道建立失败，请重试')
+      markErrorToastShown(localErr)
+      return Promise.reject(localErr)
+    }
     // 兼容 luch-request 4.x（响应信息位于 error.response 下）与旧版顶层结构
     const resp = error?.response ?? error
     const statusCode = resp?.statusCode ?? error?.statusCode
@@ -679,6 +921,24 @@ http.interceptors.response.use(
 
     const msg = extractApiErrorMessage(error, '网络异常')
     const cfg = error?.config
+
+    // 风控滑块挑战：优先拦截，支持宿主注入滑块弹窗获取票据后重放
+    if (statusCode === 403 && hasRiskChallengeHeader(header)) {
+      return handleUniappRiskChallenge(cfg, msg)
+    }
+
+    // SM2 公钥轮换或信封开关切换：清理缓存并自动重试一次
+    if (statusCode === 403 && hasSm2KeyExpiredHeader(header)) {
+      clearSm2PublicKeyCache()
+      if (cfg && !cfg._isRetrySm2Key && !url.includes('/auth/sm2-public-key')) {
+        return retryUniappRequestWithFreshSm2Key(cfg)
+      }
+      const expiredMsg = msg || '安全密钥已更新，请重试'
+      showGlobalErrorToast(expiredMsg)
+      const expiredErr = new Error(expiredMsg)
+      markErrorToastShown(expiredErr)
+      return Promise.reject(expiredErr)
+    }
 
     // 只有签名密钥失效才重新协商；普通权限不足(403)不能重置会话密钥
     if (

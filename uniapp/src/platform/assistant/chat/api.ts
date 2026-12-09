@@ -8,8 +8,13 @@
 import http, { get, del } from '@/shared/http/client'
 import { getToken } from '@/shared/security/token'
 import { resolveApiBaseUrl } from '@/shared/http/api-base'
-import { generateNonce, getTimestamp, signHmacSm3 } from '@/shared/security/crypto'
-import { getClientId, getSecurityConfig, requestSessionSignKey } from '@/shared/security/security-config'
+import { encryptSm4, generateNonce, getTimestamp, signHmacSm3 } from '@/shared/security/crypto'
+import {
+  clearSignKeys,
+  getClientId,
+  getSecurityConfig,
+  requestSessionSignKey,
+} from '@/shared/security/security-config'
 import { uploadFile } from '@/shared/http/upload'
 
 export interface AiChatModelVO {
@@ -183,7 +188,7 @@ export function clearAllConversations() {
 
 /**
  * 上传并解析对话附件（图片/文档）。
- * 后端对 multipart 请求豁免签名校验，仅需登录令牌。
+ * uploadFile 自动补齐防重放时间戳、Nonce、路径签名与响应解密。
  */
 export function uploadChatAttachment(filePath: string) {
   return uploadFile<AiChatAttachment>({
@@ -203,25 +208,29 @@ export function deleteLastChatRound(conversationId: string) {
   return del<boolean>(`/ai/chat/conversations/${encodeURIComponent(conversationId)}/last-round`)
 }
 
-/** 组装防重放请求头（签名串格式与后端 ApiSecurityFilter 严格对齐） */
-async function buildStreamHeaders(bodyStr: string): Promise<Record<string, string>> {
+/** 组装防重放请求头与加密请求体（与后端 ApiSecurityFilter 严格对齐） */
+async function buildStreamRequest(
+  body: AiChatStreamBody,
+): Promise<{ headers: Record<string, string>; payload: string }> {
   // 与请求拦截器一致：签名密钥未就绪时先初始化会话密钥
   const current = getSecurityConfig()
   if (!current.sm3SignKey && !current.sm4Key) {
     try {
       await requestSessionSignKey(http)
     } catch {
-      /* 忽略：密钥服务不可用时按未开启签名处理 */
+      /* 忽略：密钥服务不可用时继续尝试发送 */
     }
   }
 
   const timestamp = getTimestamp()
   const nonce = generateNonce()
+  let payload = JSON.stringify(body)
   const headers: Record<string, string> = {
     'Content-Type': 'application/json;charset=UTF-8',
     'X-Timestamp': timestamp,
     'X-Nonce': nonce,
     'X-Client-Id': getClientId(),
+    'X-Client-Platform': 'app',
   }
   const token = getToken()
   if (token) {
@@ -229,17 +238,34 @@ async function buildStreamHeaders(bodyStr: string): Promise<Record<string, strin
   }
 
   const secConfig = getSecurityConfig()
+  if (secConfig.sm4Key && secConfig.sm4EncryptEnabled !== false) {
+    payload = encryptSm4(payload, secConfig.sm4Key)
+    headers['X-Encrypted'] = '1'
+    headers['X-Encrypted-Payload'] = 'SM4-GCM'
+  }
+
   const isSignEnabled =
-    (secConfig.sm3SignEnabled || secConfig.sm2SignEnabled) && secConfig.sm3SignKey
+    Boolean(secConfig.sm3SignKey) &&
+    (secConfig.sm3SignEnabled !== false || secConfig.sm2SignEnabled !== false)
   if (isSignEnabled) {
-    // 签名串格式：METHOD\n路径\ntimestamp\nnonce\nbody
-    const signContent = `POST\n/ai/chat/stream\n${timestamp}\n${nonce}\n${bodyStr}`
+    // 签名串格式：METHOD\n路径\ntimestamp\nnonce\nbody（对实际发出的密文或明文体签名）
+    const signContent = `POST\n/ai/chat/stream\n${timestamp}\n${nonce}\n${payload}`
     const signature = signHmacSm3(signContent, secConfig.sm3SignKey || '')
     if (signature) {
       headers['X-Signature'] = signature
     }
   }
-  return headers
+  return { headers, payload }
+}
+
+/** 判断 403 提示是否因会话密钥失效引起 */
+function isStreamKeyExpiredText(text: string): boolean {
+  return (
+    text.includes('签名密钥') ||
+    text.includes('加密会话密钥') ||
+    text.includes('签名验证失败') ||
+    text.includes('X-Signature')
+  )
 }
 
 /**
@@ -379,18 +405,32 @@ async function streamChatH5(
   callbacks: AiChatStreamCallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
-  const bodyStr = JSON.stringify(body)
-  const headers = await buildStreamHeaders(bodyStr)
-
-  let response: Response
-  try {
-    response = await fetch('/api/ai/chat/stream', {
+  const sendRequest = async () => {
+    const { headers, payload } = await buildStreamRequest(body)
+    return fetch('/api/ai/chat/stream', {
       method: 'POST',
       credentials: 'include',
       headers,
-      body: bodyStr,
+      body: payload,
       signal,
     })
+  }
+
+  let response: Response
+  try {
+    response = await sendRequest()
+    if (response.status === 403) {
+      const errText = await response.clone().text().catch(() => '')
+      if (isStreamKeyExpiredText(errText)) {
+        clearSignKeys()
+        try {
+          await requestSessionSignKey(http)
+          response = await sendRequest()
+        } catch {
+          /* 续期失败保留原始 403 响应 */
+        }
+      }
+    }
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') return
     callbacks.onError('网络异常，请检查网络连接')
@@ -452,7 +492,7 @@ function streamChatMp(
       },
     })
 
-    buildStreamHeaders(JSON.stringify(body)).then((headers) => {
+    buildStreamRequest(body).then(({ headers, payload }) => {
       /** 微信小程序扩展参数：enableChunked 与 onChunkReceived 不在通用类型定义中 */
       type ChunkedRequestTask = {
         abort: () => void
@@ -462,7 +502,7 @@ function streamChatMp(
         url: `${resolveApiBaseUrl()}/ai/chat/stream`,
         method: 'POST',
         header: headers,
-        data: JSON.stringify(body),
+        data: payload,
         enableChunked: true,
         responseType: 'arraybuffer',
         success: (res: { statusCode?: number }) => {

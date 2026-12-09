@@ -8,6 +8,7 @@ import com.admin.server.common.core.PageResult;
 import com.admin.server.common.util.BeanMappingUtils;
 import com.admin.server.platform.support.interfaces.vo.SysJobLogVO;
 import com.admin.server.framework.log.annotation.Log;
+import com.admin.server.framework.log.core.OperLogContext;
 import com.admin.server.platform.support.interfaces.vo.JobTemplateVO;
 import com.admin.server.platform.support.interfaces.vo.SysJobCreateReqVO;
 import com.admin.server.platform.support.interfaces.vo.SysJobUpdateReqVO;
@@ -84,6 +85,7 @@ public class SysJobController {
     @Operation(summary = "新增任务")
     public CommonResult<Boolean> create(@Valid @RequestBody SysJobCreateReqVO reqVO) {
         jobService.create(reqVO);
+        OperLogContext.setAction("新增定时任务「" + reqVO.getJobName() + "」");
         return CommonResult.success(true);
     }
 
@@ -93,6 +95,7 @@ public class SysJobController {
     @Operation(summary = "更新任务")
     public CommonResult<Boolean> update(@Valid @RequestBody SysJobUpdateReqVO reqVO) {
         jobService.update(reqVO);
+        OperLogContext.setAction("修改定时任务「" + reqVO.getJobName() + "」");
         return CommonResult.success(true);
     }
 
@@ -101,6 +104,8 @@ public class SysJobController {
     @Log(title = "定时任务", businessType = Log.BusinessType.DELETE)
     @Operation(summary = "删除任务")
     public CommonResult<Boolean> delete(@PathVariable Long id) {
+        SysJobDO job = jobService.getById(id);
+        OperLogContext.setAction("删除定时任务「" + jobNameOf(job, id) + "」");
         jobService.delete(id);
         return CommonResult.success(true);
     }
@@ -110,16 +115,27 @@ public class SysJobController {
     @Log(title = "定时任务", businessType = Log.BusinessType.UPDATE)
     @Operation(summary = "修改任务状态")
     public CommonResult<Boolean> changeStatus(@RequestBody StatusRequest request) {
+        SysJobDO job = jobService.getById(request.getId());
+        String verb = request.getStatus() != null && request.getStatus() == 1 ? "启用" : "暂停";
+        OperLogContext.setAction(verb + "定时任务「" + jobNameOf(job, request.getId()) + "」");
         jobService.changeStatus(request.getId(), request.getStatus());
         return CommonResult.success(true);
     }
 
+    @Log(title = "定时任务", businessType = Log.BusinessType.OTHER)
     @PostMapping("/run/{id}")
     @RequirePermission("monitor:job:edit")
     @Operation(summary = "立即执行")
     public CommonResult<Boolean> run(@PathVariable Long id) {
+        SysJobDO job = jobService.getById(id);
+        OperLogContext.setAction("立即执行定时任务「" + jobNameOf(job, id) + "」");
         jobService.run(id);
         return CommonResult.success(true);
+    }
+
+    /** 操作日志展示用任务名：任务名缺失时返回空串，摘要只保留动作，不展示主键数字 */
+    private String jobNameOf(SysJobDO job, Long id) {
+        return job != null && StringUtils.hasText(job.getJobName()) ? job.getJobName() : "";
     }
 
     @GetMapping("/log/statistics")
@@ -145,7 +161,7 @@ public class SysJobController {
     @DeleteMapping("/log/clean")
     @RequirePermission("monitor:job:delete")
     @Log(title = "定时任务", businessType = Log.BusinessType.DELETE)
-    @Operation(summary = "清空调度日志至回收站（可按任务筛选；无参数时清空全部）")
+    @Operation(summary = "物理清空调度日志（可按任务筛选；无参数时清空全部）")
     public CommonResult<Boolean> cleanLog(
             @RequestParam(required = false) String jobName,
             @RequestParam(required = false) String jobGroup) {
@@ -154,35 +170,6 @@ public class SysJobController {
         } else {
             jobLogService.cleanAll();
         }
-        return CommonResult.success(true);
-    }
-
-    @GetMapping("/log/recycle/page")
-    @RequirePermission(type = RequirePermission.Type.RECYCLE_READ)
-    @Operation(summary = "调度日志回收站分页")
-    public CommonResult<PageResult<SysJobLogVO>> logRecyclePage(
-            PageParam pageParam,
-            @RequestParam(required = false) String jobName,
-            @RequestParam(required = false) String jobGroup) {
-        return CommonResult.success(BeanMappingUtils.copyPageProperties(
-                jobLogService.recyclePage(pageParam, jobName, jobGroup), SysJobLogVO.class));
-    }
-
-    @PutMapping("/log/restore")
-    @RequirePermission(value = "monitor:job:delete", type = RequirePermission.Type.RECYCLE_RESTORE)
-    @Log(title = "定时任务", businessType = Log.BusinessType.UPDATE)
-    @Operation(summary = "恢复调度日志")
-    public CommonResult<Boolean> restoreLog(@RequestParam Long id) {
-        jobLogService.restore(id);
-        return CommonResult.success(true);
-    }
-
-    @DeleteMapping("/log/delete-permanent")
-    @RequirePermission(value = "monitor:job:delete", type = RequirePermission.Type.RECYCLE_DELETE)
-    @Log(title = "定时任务", businessType = Log.BusinessType.DELETE)
-    @Operation(summary = "彻底删除调度日志")
-    public CommonResult<Boolean> deleteLogPermanent(@RequestParam Long id) {
-        jobLogService.deletePermanent(id);
         return CommonResult.success(true);
     }
 
